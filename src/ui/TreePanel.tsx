@@ -252,6 +252,12 @@ function FileTreeView(props: {
   return <div class="rb-tree-host" ref={host} style={{ height: "100%" }} />
 }
 
+function splitPath(path: string) {
+  const index = path.lastIndexOf("/")
+  if (index < 0) return { dir: "", name: path }
+  return { dir: path.slice(0, index + 1), name: path.slice(index + 1) }
+}
+
 interface FlatRow {
   kind: "section" | "file"
   key: string
@@ -348,7 +354,8 @@ function FlatTree(props: TreePanelProps & {
                 >
                   <span class={`rb-status rb-status-${row.file!.status}`}>{statusLabel(row.file!.status)}</span>
                   <span class="rb-flat-path" title={row.file?.path}>
-                    {row.file?.path}
+                    <span class="rb-flat-dir">{splitPath(row.file?.path ?? "").dir}</span>
+                    <span class="rb-flat-name">{splitPath(row.file?.path ?? "").name}</span>
                   </span>
                   <span class="rb-flat-stats">
                     <span class="rb-add">+{row.file!.additions}</span>

@@ -238,10 +238,29 @@ body {
 
 .rb-flat-path {
   flex: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  min-width: 0;
+  display: flex;
+  align-items: center;
   font-family: var(--rb-mono);
   font-size: 11px;
+}
+
+.rb-flat-dir {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--rb-muted);
+}
+
+.rb-flat-name {
+  flex: 0 0 auto;
+  max-width: 64%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--rb-fg);
 }
 
 .rb-flat-stats {
