@@ -46,7 +46,24 @@ export function ReviewPanel(props: ReviewPanelProps) {
 
   const reviewID = () => snapshot()?.id
 
+  const formatError = (cause: unknown) => {
+    if (cause instanceof Error) return cause.message
+    if (typeof cause === "string") return cause
+    if (cause && typeof cause === "object") {
+      const value = cause as { message?: unknown; type?: unknown; data?: unknown }
+      if (typeof value.message === "string") return value.message
+      if (typeof value.type === "string") return value.type
+      try {
+        return JSON.stringify(cause, null, 2)
+      } catch {}
+    }
+    return String(cause)
+  }
+
   const rpc = () => props.ctx.client.rpc(ReviewRpc)
+
+  const repo = () =>
+    props.session.listedProject?.worktree ?? props.session.project?.worktree ?? props.session.directory
 
   const apply = (value: Loaded) => {
     setSnapshot(value.snapshot)
@@ -62,10 +79,10 @@ export function ReviewPanel(props: ReviewPanelProps) {
     setLoading(true)
     setError(undefined)
     try {
-      const value = (await rpc().load({ repo: props.session.directory, mode: mode() })) as Loaded
+      const value = (await rpc().load({ repo: repo(), mode: mode() })) as Loaded
       apply(value)
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause))
+      setError(formatError(cause))
     } finally {
       setLoading(false)
     }
@@ -96,7 +113,7 @@ export function ReviewPanel(props: ReviewPanelProps) {
   }
 
   createEffect(() => {
-    const directory = props.session.directory
+    const directory = repo()
     if (!directory) return
     setSelected(undefined)
     void load()
@@ -128,7 +145,7 @@ export function ReviewPanel(props: ReviewPanelProps) {
     })
     void rpc()
       .viewedSet({ reviewID: id, path, key: file.viewedKey, viewed: nextViewed })
-      .catch((cause) => setError(cause instanceof Error ? cause.message : String(cause)))
+      .catch((cause) => setError(formatError(cause)))
   }
 
   const markAllViewed = () => {
@@ -138,7 +155,14 @@ export function ReviewPanel(props: ReviewPanelProps) {
     setViewed(next)
     void rpc()
       .viewedSetMany({ reviewID: id, viewed: next })
-      .catch((cause) => setError(cause instanceof Error ? cause.message : String(cause)))
+      .catch((cause) => setError(formatError(cause)))
+  }
+
+  const unmarkAllViewed = () => {
+    const id = reviewID()
+    if (!id) return
+    setViewed({})
+    void rpc().viewedSetMany({ reviewID: id, viewed: {} }).catch(() => {})
   }
 
   const updateSettings = (patch: Partial<ReviewSettings>) => {
@@ -167,7 +191,7 @@ export function ReviewPanel(props: ReviewPanelProps) {
         const thread = (value as { thread?: ReviewThread }).thread
         if (thread) setThreads((current) => [...current, thread])
       })
-      .catch((cause) => setError(cause instanceof Error ? cause.message : String(cause)))
+      .catch((cause) => setError(formatError(cause)))
   }
 
   const reply = (threadID: string, text: string) => {
@@ -232,6 +256,7 @@ export function ReviewPanel(props: ReviewPanelProps) {
       onSelect={setSelected}
       onToggleViewed={toggleViewed}
       onMarkAllViewed={markAllViewed}
+      onUnmarkAllViewed={unmarkAllViewed}
       onCreateThread={createThread}
       onReply={reply}
       onResolve={resolve}

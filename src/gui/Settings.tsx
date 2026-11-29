@@ -10,7 +10,8 @@ export function ReviewSettingsPage(props: { ctx: Context }) {
   const rpc = () => props.ctx.client.rpc(ReviewRpc)
 
   const load = async () => {
-    const directory = props.ctx.sessions.current()?.directory
+    const session = props.ctx.sessions.current()
+    const directory = session?.listedProject?.worktree ?? session?.project?.worktree ?? session?.directory
     if (!directory) return
     const id = `${directory}:branch`
     setReviewID(id)
@@ -21,6 +22,8 @@ export function ReviewSettingsPage(props: { ctx: Context }) {
   }
 
   createEffect(() => {
+    void props.ctx.sessions.current()?.listedProject?.worktree
+    void props.ctx.sessions.current()?.project?.worktree
     void props.ctx.sessions.current()?.directory
     void load()
   })

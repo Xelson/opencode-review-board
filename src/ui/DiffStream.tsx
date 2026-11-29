@@ -35,6 +35,9 @@ const DIFF_CSS = `
 [data-diffs-header] {
   background: var(--rb-bg, var(--color-v2-background-bg-base, #0f0f10));
 }
+.rb-file-header[data-selected="true"] {
+  box-shadow: inset 2px 0 0 var(--rb-accent, #8ab4f8);
+}
 .rb-file-header {
   background: var(--rb-bg, var(--color-v2-background-bg-base, #0f0f10));
   display: flex;
@@ -70,6 +73,10 @@ const DIFF_CSS = `
   color: transparent;
   cursor: pointer;
   flex: none;
+  padding: 0;
+  appearance: none;
+  line-height: 1;
+  font-size: 11px;
 }
 .rb-file-header .rb-viewed[data-viewed="true"] {
   background: var(--color-v2-background-bg-accent, #2563eb);
@@ -165,12 +172,19 @@ function hash(value: string) {
   return result >>> 0
 }
 
-function threadVersion(file: ParsedReviewFile, threads: ReviewThread[], viewed: boolean, collapsed: boolean) {
+function threadVersion(
+  file: ParsedReviewFile,
+  threads: ReviewThread[],
+  viewed: boolean,
+  collapsed: boolean,
+  selected: boolean,
+) {
   return hash(
     [
       file.viewedKey,
       String(viewed),
       String(collapsed),
+      String(selected),
       ...threads
         .filter((thread) => thread.file === file.path)
         .map((thread) => `${thread.id}:${thread.status}:${thread.messages.map((message) => message.id).join(",")}`),
@@ -205,6 +219,7 @@ export function DiffStream(props: DiffStreamProps) {
         props.threads,
         props.viewed[file.path] === file.viewedKey,
         props.isCollapsed(file.path),
+        props.selected === file.path,
       ),
       collapsed: props.isCollapsed(file.path),
       annotations: props.threads
@@ -256,6 +271,7 @@ export function DiffStream(props: DiffStreamProps) {
         file,
         props.viewed[file.path] === file.viewedKey,
         props.isCollapsed(file.path),
+        props.selected === file.path,
         props.threads,
         () => props.onToggleViewed(file.path),
         () => props.onToggleCollapsed(file.path),
@@ -298,6 +314,7 @@ function renderHeader(
   file: ParsedReviewFile,
   viewed: boolean,
   collapsed: boolean,
+  selected: boolean,
   threads: ReviewThread[],
   onToggle: () => void,
   onToggleCollapsed: () => void,
@@ -305,6 +322,7 @@ function renderHeader(
   const root = document.createElement("div")
   root.className = "rb-file-header"
   root.dataset.file = file.path
+  root.dataset.selected = String(selected)
 
   const collapse = document.createElement("button")
   collapse.type = "button"

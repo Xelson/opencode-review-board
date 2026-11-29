@@ -29,6 +29,7 @@ export interface ReviewBoardProps {
   onSelect(path: string): void
   onToggleViewed(path: string): void
   onMarkAllViewed(): void
+  onUnmarkAllViewed(): void
   onCreateThread(draft: CommentDraft, text: string): void
   onReply(threadID: string, text: string): void
   onResolve(threadID: string): void
@@ -51,6 +52,9 @@ export function ReviewBoard(props: ReviewBoardProps) {
     },
     get Loader() {
       return (props.ui ?? fallbackUi).Loader
+    },
+    get Tooltip() {
+      return (props.ui ?? fallbackUi).Tooltip
     },
   }
   const [draft, setDraft] = createSignal<CommentDraft>()
@@ -158,31 +162,56 @@ export function ReviewBoard(props: ReviewBoardProps) {
           </Show>
         </div>
         <div class="rb-toolbar-actions">
-          <UI.IconButton
-            icon="comment"
-            label="Comment on selected file"
-            disabled={!props.selected}
-            onClick={() => {
-              const file = props.selected
-              if (file) {
-                const current = props.files.find((item) => item.path === file)
-                startComment({ file, line: firstChangedLine(current), side: "additions" })
-              }
-            }}
-          />
-          <UI.IconButton
-            icon={props.settings.wrap ? "eye-off" : "eye"}
-            label={props.settings.wrap ? "Disable line wrap" : "Wrap long lines"}
-            pressed={props.settings.wrap}
-            onClick={() => props.onSettingsChange({ wrap: !props.settings.wrap })}
-          />
-          <UI.IconButton
-            icon={props.settings.treeView === "tree" ? "list" : "tree"}
-            label={props.settings.treeView === "tree" ? "Flat file list" : "File tree"}
-            onClick={() => props.onSettingsChange({ treeView: props.settings.treeView === "tree" ? "flat" : "tree" })}
-          />
-          <UI.IconButton icon="settings" label="Review settings" pressed={showSettings()} onClick={() => setShowSettings((value) => !value)} />
-          <UI.IconButton icon="refresh" label="Refresh changes" busy={props.loading} onClick={props.onRefresh} />
+          <UI.Tooltip value="Comment on selected file">
+            <UI.IconButton
+              icon="comment"
+              size="small"
+              label="Comment on selected file"
+              disabled={!props.selected}
+              onClick={() => {
+                const file = props.selected
+                if (file) {
+                  const current = props.files.find((item) => item.path === file)
+                  startComment({ file, line: firstChangedLine(current), side: "additions" })
+                }
+              }}
+            />
+          </UI.Tooltip>
+          <UI.Tooltip value={props.settings.wrap ? "Disable line wrap" : "Wrap long lines"}>
+            <UI.IconButton
+              icon="text-wrap"
+              size="small"
+              label={props.settings.wrap ? "Disable line wrap" : "Wrap long lines"}
+              pressed={props.settings.wrap}
+              onClick={() => props.onSettingsChange({ wrap: !props.settings.wrap })}
+            />
+          </UI.Tooltip>
+          <UI.Tooltip value={props.settings.treeView === "tree" ? "Flat file list" : "File tree"}>
+            <UI.IconButton
+              icon={props.settings.treeView === "tree" ? "bullet-list" : "file-tree"}
+              size="small"
+              label={props.settings.treeView === "tree" ? "Flat file list" : "File tree"}
+              onClick={() => props.onSettingsChange({ treeView: props.settings.treeView === "tree" ? "flat" : "tree" })}
+            />
+          </UI.Tooltip>
+          <UI.Tooltip value="Review settings">
+            <UI.IconButton
+              icon="settings-gear"
+              size="small"
+              label="Review settings"
+              pressed={showSettings()}
+              onClick={() => setShowSettings((value) => !value)}
+            />
+          </UI.Tooltip>
+          <UI.Tooltip value="Refresh changes">
+            <UI.IconButton
+              icon="refresh"
+              size="small"
+              label="Refresh changes"
+              busy={props.loading}
+              onClick={props.onRefresh}
+            />
+          </UI.Tooltip>
         </div>
       </header>
 
@@ -200,6 +229,7 @@ export function ReviewBoard(props: ReviewBoardProps) {
             onSelect={props.onSelect}
             onToggleViewed={props.onToggleViewed}
             onMarkAllViewed={props.onMarkAllViewed}
+            onUnmarkAllViewed={props.onUnmarkAllViewed}
           />
         </aside>
         <div class="rb-resize" onPointerDown={beginResize} />
@@ -287,7 +317,7 @@ export function ReviewBoard(props: ReviewBoardProps) {
         <div class="rb-settings" role="dialog" aria-label="Review settings">
           <div class="rb-settings-head">
             <span>Review settings</span>
-            <UI.IconButton icon="x" label="Close settings" onClick={() => setShowSettings(false)} />
+            <UI.IconButton icon="close" label="Close settings" onClick={() => setShowSettings(false)} />
           </div>
           <div class="rb-settings-row">
             <div>

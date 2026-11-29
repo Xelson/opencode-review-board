@@ -16,7 +16,23 @@ interface TreePanelProps {
   onSelect(path: string): void
   onToggleViewed(path: string): void
   onMarkAllViewed(): void
+  onUnmarkAllViewed(): void
 }
+
+const TREE_CSS = `
+[data-file-tree-search-container] {
+  padding-inline: 8px;
+  margin-block: 4px 6px;
+}
+[data-file-tree-search-input] {
+  padding-inline-start: 28px !important;
+  padding-inline-end: 8px !important;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%239a9a9a' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: 8px center;
+  background-size: 13px 13px;
+}
+`
 
 export function TreePanel(props: TreePanelProps) {
   const ui = () => props.ui ?? fallbackUi
@@ -49,11 +65,14 @@ export function TreePanel(props: TreePanelProps) {
               onClick={() => setShowViewed((value) => !value)}
               title={showViewed() ? "Hide viewed files" : "Show viewed files"}
             >
-              {showViewed() ? "Hide viewed" : "Show viewed"}
+              {showViewed() ? "Hide" : "Show"}
             </button>
           </Show>
           <button type="button" class="rb-tree-action" onClick={props.onMarkAllViewed} title="Mark all files viewed">
-            Mark all
+            Mark
+          </button>
+          <button type="button" class="rb-tree-action" onClick={props.onUnmarkAllViewed} title="Clear all viewed marks">
+            Clear
           </button>
         </div>
       </div>
@@ -140,6 +159,7 @@ function FileTreeView(props: {
       flattenEmptyDirectories: true,
       gitStatus: gitStatus(props.files),
       icons: { set: "minimal", colored: false },
+      unsafeCSS: TREE_CSS,
       onSelectionChange(selected) {
         const path = selected[0]
         if (path && props.files.some((file) => file.path === path) && path !== props.selected) props.onSelect(path)

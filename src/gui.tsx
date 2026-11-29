@@ -1,5 +1,6 @@
 import { Command, Panel, Plugin, SettingsPage } from "@opencode/plugin/gui"
 import { ReviewPanel } from "./gui/ReviewPanel"
+import styles from "./ui/styles.css?inline"
 import { ReviewSettingsPage } from "./gui/Settings"
 
 export default Plugin.define({
@@ -10,6 +11,11 @@ export default Plugin.define({
     },
   },
   setup(ctx) {
+    const style = document.createElement("style")
+    style.dataset.reviewBoard = "shell"
+    style.textContent = styles
+    document.head.append(style)
+
     const tab = {
       id: "board",
       get title() {
@@ -18,6 +24,12 @@ export default Plugin.define({
       pinned: true,
       fallback: true,
       closable: false,
+      label: () => (
+        <span class="rb-panel-tab-label">
+          <ctx.ui.Icon name="file-tree" size="small" />
+          <span>{ctx.t("panel.title")}</span>
+        </span>
+      ),
     } as const
 
     ctx.add(Panel, {
@@ -25,6 +37,14 @@ export default Plugin.define({
       region: "side",
       width: 760,
       wide: true,
+      mobile: {
+        get title() {
+          return ctx.t("panel.title")
+        },
+        order: 55,
+        kind: "menu",
+        icon: "file-tree",
+      },
       list: () => [tab],
       render: (props) => <ReviewPanel ctx={ctx} session={props.session} />,
     })
@@ -43,6 +63,7 @@ export default Plugin.define({
 
     ctx.add(SettingsPage, {
       id: "review-board",
+      icon: "file-tree",
       get title() {
         return ctx.t("panel.title")
       },
@@ -74,5 +95,7 @@ export default Plugin.define({
       ],
       render: () => <ReviewSettingsPage ctx={ctx} />,
     })
+
+    return () => style.remove()
   },
 })

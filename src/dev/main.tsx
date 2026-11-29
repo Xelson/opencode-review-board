@@ -125,6 +125,10 @@ function App() {
     setViewed(() => Object.fromEntries(files().map((file) => [file.path, file.viewedKey])))
   }
 
+  const unmarkAllViewed = () => {
+    setViewed({})
+  }
+
   const createThread = (draft: CommentDraft, text: string) => {
     const file = files().find((item) => item.path === draft.file)
     if (!file) return
@@ -203,6 +207,7 @@ function App() {
           onSelect={setSelected}
           onToggleViewed={toggleViewed}
           onMarkAllViewed={markAllViewed}
+          onUnmarkAllViewed={unmarkAllViewed}
           onCreateThread={createThread}
           onReply={reply}
           onResolve={resolve}

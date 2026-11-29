@@ -276,6 +276,11 @@ body {
   font-size: 11px;
   line-height: 1;
   cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  appearance: none;
 }
 
 .rb-viewed-dot.is-viewed {
@@ -489,4 +494,11 @@ body {
   --rb-faint: var(--color-v2-text-text-faint, #8b8b93);
   --rb-accent: var(--color-v2-text-text-accent, #1a73e8);
   --rb-accent-bg: var(--color-v2-background-bg-accent, #1a73e8);
+}
+
+.rb-panel-tab-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
 }

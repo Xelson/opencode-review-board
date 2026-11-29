@@ -34,8 +34,12 @@ function gitBlobHash(text: string) {
 
 export async function resolveRepo(input?: string) {
   const repo = resolve(input || process.cwd())
-  const root = (await git(repo, ["rev-parse", "--show-toplevel"])).trim()
-  return root
+  try {
+    const root = (await git(repo, ["rev-parse", "--show-toplevel"])).trim()
+    return root
+  } catch {
+    throw new Error(`Not a git repository: ${repo}`)
+  }
 }
 
 export async function defaultBase(repo: string) {
