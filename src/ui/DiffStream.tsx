@@ -175,6 +175,8 @@ const DIFF_CSS = `
 .rb-avatar.is-agent { background: transparent; color: var(--rb-accent, #8ab4f8); border: 1px solid var(--rb-accent, #8ab4f8); border-radius: 4px; }
 .rb-markdown { display: flex; flex-direction: column; gap: 3px; }
 .rb-markdown ul, .rb-markdown ol { margin: 2px 0; padding-left: 18px; }
+.rb-markdown pre { margin: 4px 0; padding: 6px 8px; background: var(--rb-bg-deep, #0a0a0b); border: 1px solid var(--rb-border, #333); border-radius: 4px; overflow-x: auto; }
+.rb-markdown pre code { border: 0; padding: 0; background: transparent; display: block; white-space: pre; }
 .rb-markdown code { font-family: var(--font-family-mono, monospace); background: var(--rb-bg, #111); border: 1px solid var(--rb-border, #333); border-radius: 3px; padding: 0 3px; }
 .rb-markdown a { color: var(--rb-accent, #8ab4f8); }
 .rb-thread-messages { display: flex; flex-direction: column; }
@@ -581,7 +583,25 @@ function renderMarkdown(value: string) {
     list = undefined
   }
 
-  for (const line of lines) {
+  for (let index = 0; index < lines.length; index++) {
+    const line = lines[index]
+
+    if (/^\s*```/.test(line)) {
+      closeList()
+      const language = line.trim().slice(3).trim()
+      const code: string[] = []
+      for (index++; index < lines.length && !/^\s*```/.test(lines[index]); index++) {
+        code.push(lines[index])
+      }
+      const pre = document.createElement("pre")
+      const block = document.createElement("code")
+      if (language) block.dataset.language = language
+      block.textContent = code.join("\n")
+      pre.append(block)
+      root.append(pre)
+      continue
+    }
+
     const bullet = /^\s*[-*]\s+(.*)$/.exec(line)
     const numbered = /^\s*\d+\.\s+(.*)$/.exec(line)
     if (bullet || numbered) {
@@ -595,6 +615,7 @@ function renderMarkdown(value: string) {
       list.append(item)
       continue
     }
+
     closeList()
     if (!line.trim()) {
       root.append(document.createElement("br"))
