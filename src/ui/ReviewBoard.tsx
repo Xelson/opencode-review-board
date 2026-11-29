@@ -176,6 +176,15 @@ export function ReviewBoard(props: ReviewBoardProps) {
           </Show>
         </div>
         <div class="rb-toolbar-actions">
+          <UI.Tooltip value="Review settings">
+            <UI.IconButton
+              icon="settings-gear"
+              size="small"
+              label="Review settings"
+              pressed={showSettings()}
+              onClick={() => setShowSettings((value) => !value)}
+            />
+          </UI.Tooltip>
           <Show when={props.onFullscreen}>
             <UI.Tooltip value="Open fullscreen review">
               <UI.IconButton
@@ -186,56 +195,6 @@ export function ReviewBoard(props: ReviewBoardProps) {
               />
             </UI.Tooltip>
           </Show>
-          <UI.Tooltip value="Comment on selected file">
-            <UI.IconButton
-              icon="comment"
-              size="small"
-              label="Comment on selected file"
-              disabled={!props.selected}
-              onClick={() => {
-                const file = props.selected
-                if (file) {
-                  const current = props.files.find((item) => item.path === file)
-                  startComment({ file, line: firstChangedLine(current), side: "additions" })
-                }
-              }}
-            />
-          </UI.Tooltip>
-          <UI.Tooltip value={props.settings.wrap ? "Disable line wrap" : "Wrap long lines"}>
-            <UI.IconButton
-              icon="text-wrap"
-              size="small"
-              label={props.settings.wrap ? "Disable line wrap" : "Wrap long lines"}
-              pressed={props.settings.wrap}
-              onClick={() => props.onSettingsChange({ wrap: !props.settings.wrap })}
-            />
-          </UI.Tooltip>
-          <UI.Tooltip value={props.settings.treeView === "tree" ? "Flat file list" : "File tree"}>
-            <UI.IconButton
-              icon={props.settings.treeView === "tree" ? "bullet-list" : "file-tree"}
-              size="small"
-              label={props.settings.treeView === "tree" ? "Flat file list" : "File tree"}
-              onClick={() => props.onSettingsChange({ treeView: props.settings.treeView === "tree" ? "flat" : "tree" })}
-            />
-          </UI.Tooltip>
-          <UI.Tooltip value="Review settings">
-            <UI.IconButton
-              icon="settings-gear"
-              size="small"
-              label="Review settings"
-              pressed={showSettings()}
-              onClick={() => setShowSettings((value) => !value)}
-            />
-          </UI.Tooltip>
-          <UI.Tooltip value="Refresh changes">
-            <UI.IconButton
-              icon="refresh"
-              size="small"
-              label="Refresh changes"
-              busy={props.loading}
-              onClick={props.onRefresh}
-            />
-          </UI.Tooltip>
         </div>
       </header>
 
