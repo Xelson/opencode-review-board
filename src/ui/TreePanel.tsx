@@ -1,0 +1,306 @@
+import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js"
+import { createVirtualizer } from "@tanstack/solid-virtual"
+import { FileTree, type FileTreeDensity, type GitStatusEntry } from "@pierre/trees"
+import type { ParsedReviewFile, ReviewViewed, TreeDensity, TreeView } from "../core/types"
+import { fallbackUi, type ReviewUi } from "./ui"
+
+interface TreePanelProps {
+  files: ParsedReviewFile[]
+  viewed: ReviewViewed
+  selected?: string
+  view: TreeView
+  density: TreeDensity
+  groupViewed: boolean
+  ui?: ReviewUi
+  onSelect(path: string): void
+  onToggleViewed(path: string): void
+  onMarkAllViewed(): void
+}
+
+export function TreePanel(props: TreePanelProps) {
+  const ui = () => props.ui ?? fallbackUi
+  const [showViewed, setShowViewed] = createSignal(true)
+
+  const rows = createMemo(() => {
+    const viewed = props.viewed
+    const isViewed = (file: ParsedReviewFile) => viewed[file.path] === file.viewedKey
+    const open = props.files.filter((file) => !isViewed(file))
+    const done = props.files.filter(isViewed)
+
+    if (!props.groupViewed) return [{ kind: "files" as const, files: props.files }]
+    return [
+      { kind: "section" as const, key: "open", title: "Not viewed", count: open.length },
+      ...(open.length ? [{ kind: "files" as const, files: open }] : []),
+      { kind: "section" as const, key: "viewed", title: "Viewed", count: done.length, collapsible: true },
+      ...(showViewed() && done.length ? [{ kind: "files" as const, files: done }] : []),
+    ]
+  })
+
+  return (
+    <div class="rb-tree-panel">
+      <div class="rb-tree-toolbar">
+        <div class="rb-tree-toolbar-title">Files</div>
+        <div class="rb-tree-toolbar-actions">
+          <Show when={props.groupViewed}>
+            <button
+              type="button"
+              class="rb-tree-action"
+              onClick={() => setShowViewed((value) => !value)}
+              title={showViewed() ? "Hide viewed files" : "Show viewed files"}
+            >
+              {showViewed() ? "Hide viewed" : "Show viewed"}
+            </button>
+          </Show>
+          <button type="button" class="rb-tree-action" onClick={props.onMarkAllViewed} title="Mark all files viewed">
+            Mark all
+          </button>
+        </div>
+      </div>
+      <Show when={props.view === "tree"} fallback={<FlatTree {...props} rows={rows()} showViewed={showViewed()} setShowViewed={setShowViewed} />}>
+        <div class="rb-tree-sections">
+          <For each={rows()}>
+            {(row) =>
+              row.kind === "section" ? (
+                <div class="rb-tree-section">
+                  <button
+                    type="button"
+                    class="rb-tree-section-button"
+                    onClick={() => row.collapsible && setShowViewed((value) => !value)}
+                    disabled={!row.collapsible}
+                  >
+                    <span class="rb-tree-section-caret">{row.collapsible ? (showViewed() ? "▾" : "▸") : ""}</span>
+                    <span>{row.title}</span>
+                    <span class="rb-tree-section-count">{row.count}</span>
+                  </button>
+                </div>
+              ) : (
+                <FileTreeView
+                  files={row.files}
+                  viewed={props.viewed}
+                  selected={props.selected}
+                  density={props.density}
+                  onSelect={props.onSelect}
+                />
+              )
+            }
+          </For>
+        </div>
+      </Show>
+    </div>
+  )
+}
+
+function statusLabel(status: ParsedReviewFile["status"]) {
+  if (status === "added") return "A"
+  if (status === "deleted") return "D"
+  if (status === "renamed") return "R"
+  return "M"
+}
+
+function gitStatus(files: ParsedReviewFile[]): GitStatusEntry[] {
+  return files.map((file) => ({
+    path: file.path,
+    status:
+      file.status === "added"
+        ? "added"
+        : file.status === "deleted"
+          ? "deleted"
+          : file.status === "renamed"
+            ? "renamed"
+            : "modified",
+  }))
+}
+
+function densityValue(density: TreeDensity): FileTreeDensity {
+  return density
+}
+
+function FileTreeView(props: {
+  files: ParsedReviewFile[]
+  viewed: ReviewViewed
+  selected?: string
+  density: TreeDensity
+  onSelect(path: string): void
+}) {
+  let host!: HTMLDivElement
+  let tree: FileTree | undefined
+  let lastPaths = ""
+
+  const paths = () => props.files.map((file) => file.path)
+
+  onMount(() => {
+    tree = new FileTree({
+      paths: paths(),
+      initialExpansion: "open",
+      density: densityValue(props.density),
+      search: true,
+      flattenEmptyDirectories: true,
+      gitStatus: gitStatus(props.files),
+      icons: { set: "minimal", colored: false },
+      onSelectionChange(selected) {
+        const path = selected[0]
+        if (path && props.files.some((file) => file.path === path) && path !== props.selected) props.onSelect(path)
+      },
+    })
+    tree.render({ containerWrapper: host })
+    lastPaths = paths().join("\0")
+  })
+
+  createEffect(() => {
+    const next = paths().join("\0")
+    if (!tree || next === lastPaths) return
+    lastPaths = next
+    tree.resetPaths(paths())
+    tree.setGitStatus(gitStatus(props.files))
+  })
+
+  createEffect(() => {
+    tree?.setGitStatus(gitStatus(props.files))
+  })
+
+  createEffect(() => {
+    if (!host) return
+    const density = props.density
+    const values =
+      density === "compact"
+        ? { density: "0.8", gap: "2px", pad: "4px", font: "10px", row: "22px" }
+        : density === "relaxed"
+          ? { density: "1.15", gap: "8px", pad: "8px", font: "12px", row: "30px" }
+          : { density: "1", gap: "5px", pad: "6px", font: "11px", row: "26px" }
+    host.style.setProperty("--trees-density-override", values.density)
+    host.style.setProperty("--trees-level-gap-override", values.gap)
+    host.style.setProperty("--trees-padding-inline-override", values.pad)
+    host.style.setProperty("--trees-font-size-override", values.font)
+    host.style.setProperty("--trees-item-height", values.row)
+    host.style.setProperty("--trees-font-family-override", "var(--font-family-sans, system-ui)")
+  })
+
+  createEffect(() => {
+    if (!tree || !props.selected) return
+    tree.scrollToPath(props.selected, { focus: false, offset: "nearest" })
+  })
+
+  onCleanup(() => tree?.cleanUp())
+
+  return <div class="rb-tree-host" ref={host} style={{ height: "100%" }} />
+}
+
+interface FlatRow {
+  kind: "section" | "file"
+  key: string
+  title?: string
+  count?: number
+  file?: ParsedReviewFile
+  viewed?: boolean
+}
+
+function FlatTree(props: TreePanelProps & {
+  rows: ReturnType<typeof rowsShape>
+  showViewed: boolean
+  setShowViewed: (value: boolean | ((value: boolean) => boolean)) => void
+}) {
+  let scroll!: HTMLDivElement
+  const ui = () => props.ui ?? fallbackUi
+
+  const flatRows = createMemo<FlatRow[]>(() => {
+    const result: FlatRow[] = []
+    for (const row of props.rows) {
+      if (row.kind === "section") {
+        result.push({ kind: "section", key: row.key, title: row.title, count: row.count })
+        continue
+      }
+      for (const file of row.files) {
+        result.push({
+          kind: "file",
+          key: file.path,
+          file,
+          viewed: props.viewed[file.path] === file.viewedKey,
+        })
+      }
+    }
+    return result
+  })
+
+  const virtualizer = createVirtualizer({
+    count: 0,
+    getScrollElement: () => scroll,
+    estimateSize: () => 24,
+    overscan: 16,
+  })
+
+  createEffect(() => {
+    const count = flatRows().length
+    virtualizer.setOptions({ ...virtualizer.options, count })
+    virtualizer.measure()
+  })
+
+  return (
+    <div class="rb-flat-tree" ref={scroll}>
+      <div style={{ height: `${virtualizer.getTotalSize()}px`, position: "relative" }}>
+        <For each={virtualizer.getVirtualItems()}>
+          {(item) => {
+            const row = () => flatRows()[item.index]
+            return (
+              <div
+                class={`rb-flat-row ${row()?.kind === "section" ? "rb-flat-section" : ""} ${row()?.file?.path === props.selected ? "rb-flat-selected" : ""}`}
+                style={{
+                  position: "absolute",
+                  top: 0,
+                  left: 0,
+                  width: "100%",
+                  transform: `translateY(${item.start}px)`,
+                  height: `${item.size}px`,
+                }}
+                onClick={() => {
+                  if (row()?.kind === "file" && row()?.file) props.onSelect(row()!.file!.path)
+                }}
+              >
+                <Show
+                  when={row()?.kind === "file"}
+                  fallback={
+                    <button
+                      type="button"
+                      class="rb-flat-section-button"
+                      onClick={() => props.setShowViewed((value) => !value)}
+                    >
+                      <span>{row()?.title}</span>
+                      <span class="rb-tree-section-count">{row()?.count}</span>
+                    </button>
+                  }
+                >
+                  <span class={`rb-status rb-status-${row()?.file?.status}`}>{statusLabel(row()!.file!.status)}</span>
+                  <span class="rb-flat-path" title={row()?.file?.path}>
+                    {row()?.file?.path}
+                  </span>
+                  <span class="rb-flat-stats">
+                    <span class="rb-add">+{row()!.file!.additions}</span>
+                    <span class="rb-del">-{row()!.file!.deletions}</span>
+                  </span>
+                  <button
+                    type="button"
+                    class={`rb-viewed-dot ${row()?.viewed ? "is-viewed" : ""}`}
+                    title={row()?.viewed ? "Mark unviewed" : "Mark viewed"}
+                    onClick={(event) => {
+                      event.stopPropagation()
+                      if (row()?.file) props.onToggleViewed(row()!.file!.path)
+                    }}
+                  >
+                    {row()?.viewed ? "✓" : ""}
+                  </button>
+                </Show>
+              </div>
+            )
+          }}
+        </For>
+      </div>
+    </div>
+  )
+}
+
+// Only used for the shape of `rows` in FlatTree props.
+function rowsShape() {
+  return [] as ({ kind: "section"; key: string; title: string; count: number; collapsible?: boolean } | {
+    kind: "files"
+    files: ParsedReviewFile[]
+  })[]
+}

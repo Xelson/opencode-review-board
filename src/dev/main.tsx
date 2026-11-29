@@ -1,0 +1,216 @@
+import { createEffect, createSignal, onMount, Show } from "solid-js"
+import { render } from "solid-js/web"
+import type { CommentDraft } from "../ui/DiffStream"
+import { ReviewBoard } from "../ui/ReviewBoard"
+import { parseReviewFiles } from "../core/parse"
+import {
+  DEFAULT_SETTINGS,
+  type DiffMode,
+  type ParsedReviewFile,
+  type ReviewSettings,
+  type ReviewSnapshot,
+  type ReviewThread,
+  type ReviewViewed,
+  type ThreadMessage,
+} from "../core/types"
+import "../ui/styles.css"
+
+const repo = new URLSearchParams(location.search).get("repo") || import.meta.env.VITE_REVIEW_REPO || ""
+const modeKey = "review-board.mode"
+const settingsKey = "review-board.settings"
+
+function readJSON<T>(key: string, fallback: T): T {
+  try {
+    const value = localStorage.getItem(key)
+    return value ? (JSON.parse(value) as T) : fallback
+  } catch {
+    return fallback
+  }
+}
+
+function writeJSON(key: string, value: unknown) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value))
+  } catch {}
+}
+
+function message(author: ThreadMessage["author"], text: string): ThreadMessage {
+  return { id: crypto.randomUUID(), author, text, createdAt: Date.now() }
+}
+
+function App() {
+  const [snapshot, setSnapshot] = createSignal<ReviewSnapshot>()
+  const [files, setFiles] = createSignal<ParsedReviewFile[]>([])
+  const [threads, setThreads] = createSignal<ReviewThread[]>([])
+  const [viewed, setViewed] = createSignal<ReviewViewed>({})
+  const [settings, setSettings] = createSignal<ReviewSettings>(readJSON(settingsKey, DEFAULT_SETTINGS))
+  const [mode, setMode] = createSignal<DiffMode>((localStorage.getItem(modeKey) as DiffMode) || "branch")
+  const [selected, setSelected] = createSignal<string>()
+  const [loading, setLoading] = createSignal(true)
+  const [error, setError] = createSignal<string>()
+  const [theme, setTheme] = createSignal<"light" | "dark">(
+    window.matchMedia?.("(prefers-color-scheme: light)").matches ? "light" : "dark",
+  )
+
+  const reviewKey = () => (snapshot() ? `review-board.${snapshot()!.id}` : "review-board.pending")
+
+  const load = async () => {
+    setLoading(true)
+    setError(undefined)
+    try {
+      const query = new URLSearchParams({ mode: mode() })
+      if (repo) query.set("repo", repo)
+      const response = await fetch(`/api/review?${query}`)
+      const body = await response.json()
+      if (!response.ok) throw new Error(body.error ?? response.statusText)
+      const next = body as ReviewSnapshot
+      setSnapshot(next)
+      const parsed = parseReviewFiles(next.files)
+      setFiles(parsed)
+      if (!selected() || !parsed.some((file) => file.path === selected())) setSelected(parsed[0]?.path)
+      const saved = readJSON<{ threads?: ReviewThread[]; viewed?: ReviewViewed }>(`review-board.data.${next.id}`, {})
+      setThreads(saved.threads ?? [])
+      setViewed(saved.viewed ?? {})
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause))
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const save = () => {
+    if (!snapshot()) return
+    writeJSON(`review-board.data.${snapshot()!.id}`, { threads: threads(), viewed: viewed() })
+  }
+
+  createEffect(() => {
+    settings()
+    writeJSON(settingsKey, settings())
+  })
+
+  createEffect(() => {
+    document.documentElement.dataset.theme = theme()
+    document.documentElement.style.colorScheme = theme()
+  })
+
+  createEffect(() => {
+    threads()
+    viewed()
+    save()
+  })
+
+  onMount(() => void load())
+
+  const updateSettings = (patch: Partial<ReviewSettings>) => setSettings((current) => ({ ...current, ...patch }))
+
+  const changeMode = (next: DiffMode) => {
+    setMode(next)
+    localStorage.setItem(modeKey, next)
+    setSelected(undefined)
+    void load()
+  }
+
+  const toggleViewed = (path: string) => {
+    const file = files().find((item) => item.path === path)
+    if (!file) return
+    setViewed((current) => {
+      const next = { ...current }
+      if (next[path] === file.viewedKey) delete next[path]
+      else next[path] = file.viewedKey
+      return next
+    })
+  }
+
+  const markAllViewed = () => {
+    setViewed(() => Object.fromEntries(files().map((file) => [file.path, file.viewedKey])))
+  }
+
+  const createThread = (draft: CommentDraft, text: string) => {
+    const file = files().find((item) => item.path === draft.file)
+    if (!file) return
+    const thread: ReviewThread = {
+      id: crypto.randomUUID(),
+      file: draft.file,
+      side: draft.side,
+      line: draft.line,
+      anchor: { viewedKey: file.viewedKey, lineText: file.fileDiff.additionLines[draft.line - 1] },
+      status: "open",
+      messages: [message("user", text)],
+      createdAt: Date.now(),
+    }
+    setThreads((current) => [...current, thread])
+  }
+
+  const reply = (threadID: string, text: string) => {
+    setThreads((current) =>
+      current.map((thread) =>
+        thread.id === threadID ? { ...thread, messages: [...thread.messages, message("user", text)] } : thread,
+      ),
+    )
+  }
+
+  const resolve = (threadID: string) => {
+    setThreads((current) =>
+      current.map((thread) =>
+        thread.id === threadID
+          ? { ...thread, status: "resolved", resolvedAt: Date.now(), resolvedBy: "user" }
+          : thread,
+      ),
+    )
+  }
+
+  const reopen = (threadID: string) => {
+    setThreads((current) =>
+      current.map((thread) =>
+        thread.id === threadID ? { ...thread, status: "open", resolvedAt: undefined, resolvedBy: undefined } : thread,
+      ),
+    )
+  }
+
+  return (
+    <div class="rb-root rb-standalone">
+      <div class="rb-standalone-bar">
+        <span>Review board dev</span>
+        <code>{repo || "(no repo set)"}</code>
+        <Show when={snapshot()}>
+          <span>·</span>
+          <code>{snapshot()!.mode}</code>
+          <span>·</span>
+          <code>{snapshot()!.base.slice(0, 8)}..{snapshot()!.head.slice(0, 8)}</code>
+        </Show>
+        <button
+          type="button"
+          class="rb-tree-action"
+          onClick={() => setTheme((value) => (value === "dark" ? "light" : "dark"))}
+        >
+          {theme() === "dark" ? "Light" : "Dark"}
+        </button>
+      </div>
+      <div class="rb-standalone-body">
+        <ReviewBoard
+          snapshot={snapshot()}
+          files={files()}
+          threads={threads()}
+          viewed={viewed()}
+          settings={settings()}
+          selected={selected()}
+          loading={loading()}
+          error={error()}
+          theme={theme()}
+          onRefresh={() => void load()}
+          onModeChange={changeMode}
+          onSettingsChange={updateSettings}
+          onSelect={setSelected}
+          onToggleViewed={toggleViewed}
+          onMarkAllViewed={markAllViewed}
+          onCreateThread={createThread}
+          onReply={reply}
+          onResolve={resolve}
+          onReopen={reopen}
+        />
+      </div>
+    </div>
+  )
+}
+
+render(() => <App />, document.getElementById("root")!)

@@ -1,0 +1,299 @@
+import { Plugin } from "@opencode/plugin"
+import { randomUUID } from "node:crypto"
+import { ReviewRpc } from "../rpc"
+import { loadReview } from "./git"
+import { formatThread, loadState, mutateState } from "./store"
+import type { ReviewSettings, ReviewThread, ThreadMessage } from "../core/types"
+
+const DEFAULT_MODE = "branch" as const
+
+function threadMessage(author: ThreadMessage["author"], text: string): ThreadMessage {
+  return { id: randomUUID(), author, text, createdAt: Date.now() }
+}
+
+function reviewID(directory: string, mode: string) {
+  return `${directory}:${mode}`
+}
+
+function textContent(content: string) {
+  return { content }
+}
+
+export default Plugin.define({
+  id: "review-board",
+  async setup(ctx) {
+    const store = ctx.storage as unknown as {
+      get(key: string): Promise<unknown>
+      set(key: string, value: unknown): Promise<void>
+    }
+
+    const rpc = await ctx.rpc.register(ReviewRpc, {
+      async load(input: any, context) {
+        const snapshot = await loadReview({
+          repo: input.repo ?? ctx.location.directory,
+          mode: input.mode as "working" | "branch" | undefined,
+        })
+        const state = await loadState(store, snapshot.id)
+        return { snapshot, ...state }
+      },
+
+      async state(input: any) {
+        return loadState(store, input.reviewID)
+      },
+
+      async viewedSet(input: any) {
+        await mutateState(store, input.reviewID, (state) => {
+          if (input.viewed) state.viewed[input.path] = input.key
+          else delete state.viewed[input.path]
+        })
+        await rpc.events.emit("changed", { reviewID: input.reviewID })
+        return { ok: true }
+      },
+
+      async viewedSetMany(input: any) {
+        await mutateState(store, input.reviewID, (state) => {
+          state.viewed = { ...(input.viewed as Record<string, string>) }
+        })
+        await rpc.events.emit("changed", { reviewID: input.reviewID })
+        return { ok: true }
+      },
+
+      async threadCreate(input: any) {
+        const thread: ReviewThread = {
+          id: randomUUID(),
+          file: input.file,
+          side: input.side as "additions" | "deletions",
+          line: input.line,
+          anchor: {
+            viewedKey: input.viewedKey,
+            ...(input.lineText ? { lineText: input.lineText } : {}),
+          },
+          status: "open",
+          messages: [threadMessage((input.author as "user" | "agent") ?? "user", input.text)],
+          createdAt: Date.now(),
+        }
+        await mutateState(store, input.reviewID, (state) => {
+          state.threads.push(thread)
+        })
+        await rpc.events.emit("changed", { reviewID: input.reviewID })
+        return { thread }
+      },
+
+      async threadReply(input: any) {
+        await mutateState(store, input.reviewID, (state) => {
+          const thread = state.threads.find((item) => item.id === input.threadID)
+          if (!thread) return
+          thread.messages.push(threadMessage((input.author as "user" | "agent") ?? "user", input.text))
+          if (thread.status === "resolved") {
+            thread.status = "open"
+            thread.resolvedAt = undefined
+            thread.resolvedBy = undefined
+          }
+        })
+        await rpc.events.emit("changed", { reviewID: input.reviewID })
+        return { ok: true }
+      },
+
+      async threadResolve(input: any) {
+        await mutateState(store, input.reviewID, (state) => {
+          const thread = state.threads.find((item) => item.id === input.threadID)
+          if (!thread) return
+          thread.status = "resolved"
+          thread.resolvedAt = Date.now()
+          thread.resolvedBy = (input.by as "user" | "agent") ?? "user"
+          if (input.note) thread.messages.push(threadMessage("system", input.note))
+        })
+        await rpc.events.emit("changed", { reviewID: input.reviewID })
+        return { ok: true }
+      },
+
+      async threadReopen(input: any) {
+        await mutateState(store, input.reviewID, (state) => {
+          const thread = state.threads.find((item) => item.id === input.threadID)
+          if (!thread) return
+          thread.status = "open"
+          thread.resolvedAt = undefined
+          thread.resolvedBy = undefined
+        })
+        await rpc.events.emit("changed", { reviewID: input.reviewID })
+        return { ok: true }
+      },
+
+      async settingsSet(input: any) {
+        await mutateState(store, input.reviewID, (state) => {
+          state.settings = { ...state.settings, ...(input.settings as Partial<ReviewSettings>) }
+        })
+        await rpc.events.emit("changed", { reviewID: input.reviewID })
+        return { ok: true }
+      },
+    })
+
+    const toolRegistration = await ctx.tool.transform((editor) => {
+      editor.namespace({ name: "review", description: "Review board comments and resolutions" })
+
+      editor.add({
+        name: "pending",
+        description: "List open review comments for the current repository. Call this before changing code that was reviewed.",
+        input: {
+          type: "object",
+          properties: {
+            mode: { type: "string", enum: ["working", "branch"] },
+            reviewID: { type: "string" },
+          },
+          additionalProperties: false,
+        },
+        options: { namespace: "review", codemode: true },
+        async execute(input, context) {
+          const mode = (input as { mode?: string }).mode ?? DEFAULT_MODE
+          const explicit = (input as { reviewID?: string }).reviewID
+          const id = explicit ?? reviewID(ctx.location.directory, mode)
+          const state = await loadState(store, id)
+          const open = state.threads.filter((thread) => thread.status === "open")
+          if (!open.length) return textContent(`reviewID: ${id}\nNo open review comments.`)
+          return textContent(`reviewID: ${id}\nOpen review comments:\n\n${open.map(formatThread).join("\n\n")}`)
+        },
+      })
+
+      editor.add({
+        name: "comment",
+        description: "Add a review comment to a file line, so the user sees it in the review board.",
+        input: {
+          type: "object",
+          properties: {
+            file: { type: "string" },
+            line: { type: "number" },
+            side: { type: "string", enum: ["additions", "deletions"] },
+            text: { type: "string" },
+            mode: { type: "string", enum: ["working", "branch"] },
+            reviewID: { type: "string" },
+          },
+          required: ["file", "line", "text"],
+          additionalProperties: false,
+        },
+        options: { namespace: "review", codemode: true },
+        async execute(input) {
+          const value = input as {
+            file: string
+            line: number
+            side?: "additions" | "deletions"
+            text: string
+            mode?: string
+            reviewID?: string
+          }
+          const mode = value.mode ?? DEFAULT_MODE
+          const repo = value.reviewID?.includes(":")
+            ? value.reviewID.slice(0, value.reviewID.lastIndexOf(":"))
+            : ctx.location.directory
+          const snapshot = await loadReview({ repo, mode: mode as "working" | "branch" })
+          const file = snapshot.files.find((item) => item.path === value.file)
+          if (!file) return textContent(`File not found in ${mode} changes: ${value.file}`)
+          const id = value.reviewID ?? snapshot.id
+          const thread: ReviewThread = {
+            id: randomUUID(),
+            file: value.file,
+            side: value.side ?? "additions",
+            line: value.line,
+            anchor: { viewedKey: file.viewedKey },
+            status: "open",
+            messages: [threadMessage("agent", value.text)],
+            createdAt: Date.now(),
+          }
+          await mutateState(store, id, (state) => {
+            state.threads.push(thread)
+          })
+          await rpc.events.emit("changed", { reviewID: id })
+          return textContent(`Added comment ${thread.id} to ${value.file}:${value.line}.`)
+        },
+      })
+
+      editor.add({
+        name: "reply",
+        description: "Reply to an existing review comment as the agent.",
+        input: {
+          type: "object",
+          properties: {
+            reviewID: { type: "string" },
+            threadID: { type: "string" },
+            text: { type: "string" },
+          },
+          required: ["threadID", "text"],
+          additionalProperties: false,
+        },
+        options: { namespace: "review", codemode: true },
+        async execute(input) {
+          const value = input as { reviewID?: string; threadID: string; text: string }
+          const id = value.reviewID ?? reviewID(ctx.location.directory, DEFAULT_MODE)
+          await mutateState(store, id, (state) => {
+            const thread = state.threads.find((item) => item.id === value.threadID)
+            if (!thread) return
+            thread.messages.push(threadMessage("agent", value.text))
+            if (thread.status === "resolved") {
+              thread.status = "open"
+              thread.resolvedAt = undefined
+              thread.resolvedBy = undefined
+            }
+          })
+          await rpc.events.emit("changed", { reviewID: id })
+          return textContent(`Replied to ${value.threadID}.`)
+        },
+      })
+
+      editor.add({
+        name: "resolve",
+        description:
+          "Resolve a review comment after fixing it. This prompts the user for explicit approval; never claim the comment is resolved before the user approves.",
+        input: {
+          type: "object",
+          properties: {
+            reviewID: { type: "string" },
+            threadID: { type: "string" },
+            note: { type: "string" },
+          },
+          required: ["threadID"],
+          additionalProperties: false,
+        },
+        options: { namespace: "review", codemode: true },
+        async execute(input, context) {
+          const value = input as { reviewID?: string; threadID: string; note?: string }
+          const id = value.reviewID ?? reviewID(ctx.location.directory, DEFAULT_MODE)
+
+          await ctx.permission.assert({
+            sessionID: context.sessionID,
+            agent: context.agent,
+            source: { type: "tool", messageID: context.messageID, id: context.id },
+            action: "review.resolve",
+            resources: [value.threadID],
+          })
+
+          await mutateState(store, id, (state) => {
+            const thread = state.threads.find((item) => item.id === value.threadID)
+            if (!thread) return
+            thread.status = "resolved"
+            thread.resolvedAt = Date.now()
+            thread.resolvedBy = "agent"
+            if (value.note) thread.messages.push(threadMessage("system", value.note))
+          })
+          await rpc.events.emit("changed", { reviewID: id })
+          return textContent(`Resolved ${value.threadID} with the user's approval.`)
+        },
+      })
+    })
+
+    const contextHook = await ctx.session.hook("context", async (event) => {
+      const id = reviewID(ctx.location.directory, DEFAULT_MODE)
+      const state = await loadState(store, id)
+      const open = state.threads.filter((thread) => thread.status === "open")
+      if (!open.length) return
+      event.system.push({
+        type: "text",
+        text: `The user left review comments in the Review Board. They are not resolved yet. Read them before editing the affected files, reply with the review_reply tool, and resolve only with the user's explicit approval via review_resolve.\n\nreviewID: ${id}\n\n${open.map(formatThread).join("\n\n")}`,
+      })
+    })
+
+    return async () => {
+      await contextHook.dispose()
+      await toolRegistration.dispose()
+      await rpc.dispose()
+    }
+  },
+})

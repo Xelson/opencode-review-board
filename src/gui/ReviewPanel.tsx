@@ -1,0 +1,241 @@
+import { createEffect, createSignal, onCleanup, onMount } from "solid-js"
+import type { Context } from "@opencode/plugin/gui"
+import type { MountedSession } from "@opencode/plugin/gui"
+import { ReviewBoard } from "../ui/ReviewBoard"
+import type { ReviewUi } from "../ui/ui"
+import type { CommentDraft } from "../ui/DiffStream"
+import { parseReviewFiles } from "../core/parse"
+import type {
+  DiffMode,
+  ParsedReviewFile,
+  ReviewSettings,
+  ReviewSnapshot,
+  ReviewThread,
+  ReviewViewed,
+} from "../core/types"
+import { ReviewRpc } from "../rpc"
+
+interface ReviewPanelProps {
+  ctx: Context
+  session: MountedSession
+}
+
+interface Loaded {
+  snapshot: ReviewSnapshot
+  threads: ReviewThread[]
+  viewed: ReviewViewed
+  settings: ReviewSettings
+}
+
+export function ReviewPanel(props: ReviewPanelProps) {
+  const [snapshot, setSnapshot] = createSignal<ReviewSnapshot>()
+  const [files, setFiles] = createSignal<ParsedReviewFile[]>([])
+  const [threads, setThreads] = createSignal<ReviewThread[]>([])
+  const [viewed, setViewed] = createSignal<ReviewViewed>({})
+  const [settings, setSettings] = createSignal<ReviewSettings>({
+    treeView: "tree",
+    treeDensity: "compact",
+    groupViewed: true,
+    wrap: false,
+  })
+  const [mode, setMode] = createSignal<DiffMode>("branch")
+  const [selected, setSelected] = createSignal<string>()
+  const [loading, setLoading] = createSignal(true)
+  const [error, setError] = createSignal<string>()
+  let unsubscribe: (() => void) | undefined
+
+  const reviewID = () => snapshot()?.id
+
+  const rpc = () => props.ctx.client.rpc(ReviewRpc)
+
+  const apply = (value: Loaded) => {
+    setSnapshot(value.snapshot)
+    const parsed = parseReviewFiles(value.snapshot.files)
+    setFiles(parsed)
+    setThreads(value.threads)
+    setViewed(value.viewed)
+    setSettings(value.settings)
+    if (!selected() || !parsed.some((file) => file.path === selected())) setSelected(parsed[0]?.path)
+  }
+
+  const load = async () => {
+    setLoading(true)
+    setError(undefined)
+    try {
+      const value = (await rpc().load({ repo: props.session.directory, mode: mode() })) as Loaded
+      apply(value)
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause))
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const refreshState = async () => {
+    const id = reviewID()
+    if (!id) return
+    try {
+      const value = (await rpc().state({ reviewID: id })) as {
+        threads: ReviewThread[]
+        viewed: ReviewViewed
+        settings: ReviewSettings
+      }
+      setThreads(value.threads)
+      setViewed(value.viewed)
+      setSettings(value.settings)
+    } catch {}
+  }
+
+  const subscribe = () => {
+    unsubscribe?.()
+    try {
+      unsubscribe = rpc().events.on("changed", (event) => {
+        if (event.data.reviewID === reviewID()) void refreshState()
+      })
+    } catch {}
+  }
+
+  createEffect(() => {
+    const directory = props.session.directory
+    if (!directory) return
+    setSelected(undefined)
+    void load()
+  })
+
+  createEffect(() => {
+    if (!reviewID()) return
+    subscribe()
+  })
+
+  onCleanup(() => unsubscribe?.())
+
+  const changeMode = (next: DiffMode) => {
+    setMode(next)
+    setSelected(undefined)
+    void load()
+  }
+
+  const toggleViewed = (path: string) => {
+    const file = files().find((item) => item.path === path)
+    const id = reviewID()
+    if (!file || !id) return
+    const nextViewed = viewed()[path] !== file.viewedKey
+    setViewed((current) => {
+      const next = { ...current }
+      if (nextViewed) next[path] = file.viewedKey
+      else delete next[path]
+      return next
+    })
+    void rpc()
+      .viewedSet({ reviewID: id, path, key: file.viewedKey, viewed: nextViewed })
+      .catch((cause) => setError(cause instanceof Error ? cause.message : String(cause)))
+  }
+
+  const markAllViewed = () => {
+    const id = reviewID()
+    if (!id) return
+    const next = Object.fromEntries(files().map((file) => [file.path, file.viewedKey]))
+    setViewed(next)
+    void rpc()
+      .viewedSetMany({ reviewID: id, viewed: next })
+      .catch((cause) => setError(cause instanceof Error ? cause.message : String(cause)))
+  }
+
+  const updateSettings = (patch: Partial<ReviewSettings>) => {
+    const next = { ...settings(), ...patch }
+    setSettings(next)
+    const id = reviewID()
+    if (id) void rpc().settingsSet({ reviewID: id, settings: next }).catch(() => {})
+  }
+
+  const createThread = (draft: CommentDraft, text: string) => {
+    const id = reviewID()
+    const file = files().find((item) => item.path === draft.file)
+    if (!id || !file) return
+    void rpc()
+      .threadCreate({
+        reviewID: id,
+        file: draft.file,
+        side: draft.side,
+        line: draft.line,
+        text,
+        viewedKey: file.viewedKey,
+        lineText: file.fileDiff.additionLines[draft.line - 1],
+        author: "user",
+      })
+      .then((value) => {
+        const thread = (value as { thread?: ReviewThread }).thread
+        if (thread) setThreads((current) => [...current, thread])
+      })
+      .catch((cause) => setError(cause instanceof Error ? cause.message : String(cause)))
+  }
+
+  const reply = (threadID: string, text: string) => {
+    const id = reviewID()
+    if (!id) return
+    setThreads((current) =>
+      current.map((thread) =>
+        thread.id === threadID
+          ? {
+              ...thread,
+              status: thread.status === "resolved" ? "open" : thread.status,
+              messages: [
+                ...thread.messages,
+                { id: crypto.randomUUID(), author: "user", text, createdAt: Date.now() },
+              ],
+            }
+          : thread,
+      ),
+    )
+    void rpc().threadReply({ reviewID: id, threadID, text, author: "user" }).catch(() => {})
+  }
+
+  const resolve = (threadID: string) => {
+    const id = reviewID()
+    if (!id) return
+    setThreads((current) =>
+      current.map((thread) =>
+        thread.id === threadID
+          ? { ...thread, status: "resolved", resolvedBy: "user", resolvedAt: Date.now() }
+          : thread,
+      ),
+    )
+    void rpc().threadResolve({ reviewID: id, threadID, by: "user" }).catch(() => {})
+  }
+
+  const reopen = (threadID: string) => {
+    const id = reviewID()
+    if (!id) return
+    setThreads((current) =>
+      current.map((thread) =>
+        thread.id === threadID ? { ...thread, status: "open", resolvedBy: undefined, resolvedAt: undefined } : thread,
+      ),
+    )
+    void rpc().threadReopen({ reviewID: id, threadID }).catch(() => {})
+  }
+
+  return (
+    <ReviewBoard
+      snapshot={snapshot()}
+      files={files()}
+      threads={threads()}
+      viewed={viewed()}
+      settings={settings()}
+      selected={selected()}
+      loading={loading()}
+      error={error()}
+      theme={props.ctx.appearance.mode()}
+      ui={props.ctx.ui as unknown as ReviewUi}
+      onRefresh={() => void load()}
+      onModeChange={changeMode}
+      onSettingsChange={updateSettings}
+      onSelect={setSelected}
+      onToggleViewed={toggleViewed}
+      onMarkAllViewed={markAllViewed}
+      onCreateThread={createThread}
+      onReply={reply}
+      onResolve={resolve}
+      onReopen={reopen}
+    />
+  )
+}

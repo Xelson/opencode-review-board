@@ -1,0 +1,350 @@
+import { createMemo, createSignal, Show } from "solid-js"
+import type {
+  DiffMode,
+  ParsedReviewFile,
+  ReviewSettings,
+  ReviewSnapshot,
+  ReviewThread,
+  ReviewViewed,
+  ReviewSide,
+} from "../core/types"
+import { DiffStream, type CommentDraft } from "./DiffStream"
+import { TreePanel } from "./TreePanel"
+import { fallbackUi, type ReviewUi } from "./ui"
+
+export interface ReviewBoardProps {
+  snapshot?: ReviewSnapshot
+  files: ParsedReviewFile[]
+  threads: ReviewThread[]
+  viewed: ReviewViewed
+  settings: ReviewSettings
+  selected?: string
+  loading: boolean
+  error?: string
+  theme?: "light" | "dark" | "system"
+  ui?: ReviewUi
+  onRefresh(): void
+  onModeChange(mode: DiffMode): void
+  onSettingsChange(patch: Partial<ReviewSettings>): void
+  onSelect(path: string): void
+  onToggleViewed(path: string): void
+  onMarkAllViewed(): void
+  onCreateThread(draft: CommentDraft, text: string): void
+  onReply(threadID: string, text: string): void
+  onResolve(threadID: string): void
+  onReopen(threadID: string): void
+}
+
+export function ReviewBoard(props: ReviewBoardProps) {
+  const UI = {
+    get Button() {
+      return (props.ui ?? fallbackUi).Button
+    },
+    get IconButton() {
+      return (props.ui ?? fallbackUi).IconButton
+    },
+    get Select() {
+      return (props.ui ?? fallbackUi).Select
+    },
+    get Switch() {
+      return (props.ui ?? fallbackUi).Switch
+    },
+    get Loader() {
+      return (props.ui ?? fallbackUi).Loader
+    },
+  }
+  const [draft, setDraft] = createSignal<CommentDraft>()
+  const [draftText, setDraftText] = createSignal("")
+  const [showSettings, setShowSettings] = createSignal(false)
+  const [sidebarWidth, setSidebarWidth] = createSignal(300)
+  const [collapsed, setCollapsed] = createSignal<Record<string, boolean>>({})
+
+  const stats = createMemo(() => {
+    const files = props.files
+    return {
+      files: files.length,
+      additions: files.reduce((sum, file) => sum + file.additions, 0),
+      deletions: files.reduce((sum, file) => sum + file.deletions, 0),
+      viewed: files.filter((file) => props.viewed[file.path] === file.viewedKey).length,
+      open: props.threads.filter((thread) => thread.status === "open").length,
+    }
+  })
+
+  const selectedFile = createMemo(() => props.files.find((file) => file.path === props.selected))
+
+  const isViewed = (file: ParsedReviewFile) => props.viewed[file.path] === file.viewedKey
+
+  const isCollapsed = (path: string) => {
+    const file = props.files.find((item) => item.path === path)
+    if (!file) return false
+    return collapsed()[path] ?? isViewed(file)
+  }
+
+  const toggleCollapsed = (path: string) => {
+    setCollapsed((current) => ({ ...current, [path]: !isCollapsed(path) }))
+  }
+
+  const toggleViewed = (path: string) => {
+    const file = props.files.find((item) => item.path === path)
+    if (!file) return
+    const next = !isViewed(file)
+    props.onToggleViewed(path)
+    setCollapsed((current) => ({ ...current, [path]: next }))
+  }
+
+  const firstChangedLine = (file: ParsedReviewFile | undefined) => {
+    const hunk = file?.fileDiff.hunks[0]
+    return hunk?.additionStart ?? 1
+  }
+
+  const startComment = (next: CommentDraft) => {
+    setDraft(next)
+    setDraftText("")
+  }
+
+  const submitDraft = () => {
+    const current = draft()
+    const text = draftText().trim()
+    if (!current || !text) return
+    props.onCreateThread(current, text)
+    setDraft(undefined)
+    setDraftText("")
+  }
+
+  const beginResize = (event: PointerEvent) => {
+    event.preventDefault()
+    const startX = event.clientX
+    const startWidth = sidebarWidth()
+    const move = (moveEvent: PointerEvent) => {
+      setSidebarWidth(Math.max(180, Math.min(520, startWidth + moveEvent.clientX - startX)))
+    }
+    const up = () => {
+      window.removeEventListener("pointermove", move)
+      window.removeEventListener("pointerup", up)
+    }
+    window.addEventListener("pointermove", move)
+    window.addEventListener("pointerup", up)
+  }
+
+  return (
+    <div class="rb-root">
+      <header class="rb-toolbar">
+        <div class="rb-toolbar-main">
+          <div class="rb-title">Review</div>
+          <UI.Select
+            label="Diff mode"
+            value={props.snapshot?.mode ?? "branch"}
+            options={[
+              { value: "working", label: "Working tree" },
+              { value: "branch", label: "Branch changes" },
+            ]}
+            onChange={(value) => props.onModeChange(value as DiffMode)}
+          />
+          <Show when={props.snapshot}>
+            {(snapshot) => (
+              <div class="rb-mode-meta" title={`${snapshot().base}..${snapshot().head}`}>
+                {snapshot().mode === "branch" ? `${snapshot().base.slice(0, 8)}…${snapshot().head.slice(0, 8)}` : "Uncommitted"}
+              </div>
+            )}
+          </Show>
+        </div>
+        <div class="rb-toolbar-stats">
+          <span>{stats().files} files</span>
+          <span class="rb-add">+{stats().additions}</span>
+          <span class="rb-del">-{stats().deletions}</span>
+          <span>{stats().viewed} viewed</span>
+          <Show when={stats().open}>
+            <span>{stats().open} open</span>
+          </Show>
+        </div>
+        <div class="rb-toolbar-actions">
+          <UI.IconButton
+            icon="comment"
+            label="Comment on selected file"
+            disabled={!props.selected}
+            onClick={() => {
+              const file = props.selected
+              if (file) {
+                const current = props.files.find((item) => item.path === file)
+                startComment({ file, line: firstChangedLine(current), side: "additions" })
+              }
+            }}
+          />
+          <UI.IconButton
+            icon={props.settings.wrap ? "eye-off" : "eye"}
+            label={props.settings.wrap ? "Disable line wrap" : "Wrap long lines"}
+            pressed={props.settings.wrap}
+            onClick={() => props.onSettingsChange({ wrap: !props.settings.wrap })}
+          />
+          <UI.IconButton
+            icon={props.settings.treeView === "tree" ? "list" : "tree"}
+            label={props.settings.treeView === "tree" ? "Flat file list" : "File tree"}
+            onClick={() => props.onSettingsChange({ treeView: props.settings.treeView === "tree" ? "flat" : "tree" })}
+          />
+          <UI.IconButton icon="settings" label="Review settings" pressed={showSettings()} onClick={() => setShowSettings((value) => !value)} />
+          <UI.IconButton icon="refresh" label="Refresh changes" busy={props.loading} onClick={props.onRefresh} />
+        </div>
+      </header>
+
+      <div class="rb-body">
+        <aside class="rb-sidebar" style={{ width: `${sidebarWidth()}px` }}>
+          <TreePanel
+            files={props.files}
+            viewed={props.viewed}
+            selected={props.selected}
+            view={props.settings.treeView}
+            density={props.settings.treeDensity}
+            groupViewed={props.settings.groupViewed}
+            ui={props.ui ?? fallbackUi}
+            onSelect={props.onSelect}
+            onToggleViewed={props.onToggleViewed}
+            onMarkAllViewed={props.onMarkAllViewed}
+          />
+        </aside>
+        <div class="rb-resize" onPointerDown={beginResize} />
+        <main class="rb-main">
+          <Show
+            when={!props.error}
+            fallback={
+              <div class="rb-state rb-state-error">
+                <div>Could not load changes</div>
+                <pre>{props.error}</pre>
+                <UI.Button onClick={props.onRefresh}>Retry</UI.Button>
+              </div>
+            }
+          >
+            <Show
+              when={!props.loading}
+              fallback={
+                <div class="rb-state">
+                  <UI.Loader size="large" />
+                  <div>Loading changes…</div>
+                </div>
+              }
+            >
+              <Show
+                when={props.files.length}
+                fallback={<div class="rb-state">No changes in this mode.</div>}
+              >
+                <DiffStream
+                  files={props.files}
+                  threads={props.threads}
+                  viewed={props.viewed}
+                  selected={props.selected}
+                  wrap={props.settings.wrap}
+                  theme={props.theme}
+                  onSelectFile={props.onSelect}
+                  onToggleViewed={toggleViewed}
+                  isCollapsed={isCollapsed}
+                  onToggleCollapsed={toggleCollapsed}
+                  onStartComment={startComment}
+                  onReply={props.onReply}
+                  onResolve={props.onResolve}
+                  onReopen={props.onReopen}
+                />
+              </Show>
+            </Show>
+          </Show>
+        </main>
+      </div>
+
+      <Show when={draft()}>
+        {(current) => (
+          <div class="rb-draft" data-component="review-comment-draft">
+            <div class="rb-draft-meta">
+              <span class="rb-draft-title">New comment</span>
+              <span class="rb-draft-path">
+                {selectedFile()?.path ?? current().file}:{current().line}
+              </span>
+            </div>
+            <textarea
+              class="rb-draft-input"
+              autofocus
+              rows={3}
+              placeholder="Leave a comment for the agent…"
+              value={draftText()}
+              onInput={(event) => setDraftText(event.currentTarget.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Escape") setDraft(undefined)
+                if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) submitDraft()
+              }}
+            />
+            <div class="rb-draft-actions">
+              <UI.Button variant="ghost" size="small" onClick={() => setDraft(undefined)}>
+                Cancel
+              </UI.Button>
+              <UI.Button variant="contrast" size="small" disabled={!draftText().trim()} onClick={submitDraft}>
+                Comment
+              </UI.Button>
+            </div>
+          </div>
+        )}
+      </Show>
+
+      <Show when={showSettings()}>
+        <div class="rb-settings-backdrop" onClick={() => setShowSettings(false)} />
+        <div class="rb-settings" role="dialog" aria-label="Review settings">
+          <div class="rb-settings-head">
+            <span>Review settings</span>
+            <UI.IconButton icon="x" label="Close settings" onClick={() => setShowSettings(false)} />
+          </div>
+          <div class="rb-settings-row">
+            <div>
+              <div>File list</div>
+              <div class="rb-settings-hint">Hierarchy or a flat list, like VS Code.</div>
+            </div>
+            <UI.Select
+              label="File list"
+              value={props.settings.treeView}
+              options={[
+                { value: "tree", label: "Tree" },
+                { value: "flat", label: "Flat" },
+              ]}
+              onChange={(value) => props.onSettingsChange({ treeView: value })}
+            />
+          </div>
+          <div class="rb-settings-row">
+            <div>
+              <div>Tree density</div>
+              <div class="rb-settings-hint">Controls row height and indentation.</div>
+            </div>
+            <UI.Select
+              label="Tree density"
+              value={props.settings.treeDensity}
+              options={[
+                { value: "compact", label: "Compact" },
+                { value: "default", label: "Default" },
+                { value: "relaxed", label: "Relaxed" },
+              ]}
+              onChange={(value) => props.onSettingsChange({ treeDensity: value })}
+            />
+          </div>
+          <div class="rb-settings-row">
+            <div>
+              <div>Group viewed files</div>
+              <div class="rb-settings-hint">Show viewed and unviewed files as separate sections.</div>
+            </div>
+            <UI.Switch
+              label="Group viewed files"
+              hideLabel
+              checked={props.settings.groupViewed}
+              onChange={(checked) => props.onSettingsChange({ groupViewed: checked })}
+            />
+          </div>
+          <div class="rb-settings-row">
+            <div>
+              <div>Wrap long lines</div>
+              <div class="rb-settings-hint">Useful for narrow panels; off by default.</div>
+            </div>
+            <UI.Switch
+              label="Wrap long lines"
+              hideLabel
+              checked={props.settings.wrap}
+              onChange={(checked) => props.onSettingsChange({ wrap: checked })}
+            />
+          </div>
+        </div>
+      </Show>
+    </div>
+  )
+}
