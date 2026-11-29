@@ -195,6 +195,7 @@ export function ReviewBoard(props: ReviewBoardProps) {
             view={props.settings.treeView}
             density={props.settings.treeDensity}
             groupViewed={props.settings.groupViewed}
+            theme={props.theme}
             ui={props.ui ?? fallbackUi}
             onSelect={props.onSelect}
             onToggleViewed={props.onToggleViewed}

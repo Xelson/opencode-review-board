@@ -75,6 +75,30 @@ src/
   rpc.ts       typed RPC contract shared by server and GUI
 ```
 
+## Verification
+
+Checked against a real branch with 606 changed files, 59,891 insertions and
+4,843 deletions:
+
+- The whole branch loads as one stream; only the visible file sections mount.
+- Wheel scrolling: 80 sampled frames at ~120 px each, p95 ≈ 18.8 ms, max
+  ≈ 33 ms with the inline worker pool.
+- A direct jump to an arbitrary far offset can still take ~1 s while
+  `CodeView` rebuilds its virtual window. Normal wheel scrolling is smooth.
+- Light theme was checked with the tree and diff both switching; the tree uses
+  its own shadow DOM, so its theme variables are applied explicitly.
+- Line-number click opens the comment composer. The old gutter “+” control was
+  removed because it could overlap the line number.
+
+## Known limitations
+
+- Diff modes are `working tree` and `branch`. A per-turn mode needs an
+  additional OpenCode session API integration.
+- The GUI bundle is ~23 MB because the worker includes the syntax grammars and
+  is inlined to keep the plugin a single CJS file.
+- Comments are stored by the plugin, not synced to GitLab. GitLab discussion
+  sync is a separate integration.
+
 ## Notes
 
 - The diff itself uses `@pierre/diffs` `CodeView`; syntax highlighting runs in

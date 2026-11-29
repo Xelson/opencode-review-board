@@ -11,6 +11,7 @@ interface TreePanelProps {
   view: TreeView
   density: TreeDensity
   groupViewed: boolean
+  theme?: "light" | "dark" | "system"
   ui?: ReviewUi
   onSelect(path: string): void
   onToggleViewed(path: string): void
@@ -79,6 +80,7 @@ export function TreePanel(props: TreePanelProps) {
                   viewed={props.viewed}
                   selected={props.selected}
                   density={props.density}
+                  theme={props.theme}
                   onSelect={props.onSelect}
                 />
               )
@@ -120,6 +122,7 @@ function FileTreeView(props: {
   viewed: ReviewViewed
   selected?: string
   density: TreeDensity
+  theme?: "light" | "dark" | "system"
   onSelect(path: string): void
 }) {
   let host!: HTMLDivElement
@@ -160,6 +163,21 @@ function FileTreeView(props: {
 
   createEffect(() => {
     if (!host) return
+    const theme = props.theme === "system" || !props.theme ? "light dark" : props.theme
+    const applyTheme = () => {
+      const tree = host.firstElementChild as HTMLElement | null
+      if (tree) tree.style.colorScheme = theme
+      host.style.setProperty("--trees-bg-override", "var(--rb-bg-deep)")
+      host.style.setProperty("--trees-fg-override", "var(--rb-fg)")
+      host.style.setProperty("--trees-fg-muted-override", "var(--rb-muted)")
+      host.style.setProperty("--trees-border-color-override", "var(--rb-border)")
+      host.style.setProperty("--trees-input-bg-override", "var(--rb-bg)")
+      host.style.setProperty("--trees-selected-bg-override", "var(--rb-layer-strong)")
+      host.style.setProperty("--trees-selected-fg-override", "var(--rb-fg)")
+      host.style.setProperty("--trees-scrollbar-thumb-override", "var(--rb-border)")
+    }
+    applyTheme()
+    requestAnimationFrame(applyTheme)
     const density = props.density
     const values =
       density === "compact"
@@ -177,6 +195,8 @@ function FileTreeView(props: {
 
   createEffect(() => {
     if (!tree || !props.selected) return
+    const item = tree.getItem(props.selected)
+    if (item && !item.isSelected()) item.select()
     tree.scrollToPath(props.selected, { focus: false, offset: "nearest" })
   })
 
