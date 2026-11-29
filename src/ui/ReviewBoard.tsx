@@ -37,6 +37,8 @@ export interface ReviewBoardProps {
   onResolve(threadID: string): void
   onReopen(threadID: string): void
   onDeleteThread(threadID: string): void
+  fullscreen?: boolean
+  onFullscreen?(): void
 }
 
 export function ReviewBoard(props: ReviewBoardProps) {
@@ -174,6 +176,16 @@ export function ReviewBoard(props: ReviewBoardProps) {
           </Show>
         </div>
         <div class="rb-toolbar-actions">
+          <Show when={props.onFullscreen}>
+            <UI.Tooltip value="Open fullscreen review">
+              <UI.IconButton
+                icon="outline-maximize"
+                size="small"
+                label="Open fullscreen review"
+                onClick={() => props.onFullscreen?.()}
+              />
+            </UI.Tooltip>
+          </Show>
           <UI.Tooltip value="Comment on selected file">
             <UI.IconButton
               icon="comment"

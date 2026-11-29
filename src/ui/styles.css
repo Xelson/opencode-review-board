@@ -684,3 +684,28 @@ body {
 .rb-tree-name {
   padding-right: 4px;
 }
+
+.rb-fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  padding: 18px;
+  background: var(--rb-bg);
+}
+
+.rb-fullscreen > .rb-root {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  border: 1px solid var(--rb-border);
+  border-radius: 9px;
+  overflow: hidden;
+}
+
+.rb-fullscreen-close {
+  position: fixed;
+  top: 28px;
+  right: 28px;
+  z-index: 101;
+}

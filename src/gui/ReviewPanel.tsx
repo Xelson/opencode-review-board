@@ -18,6 +18,7 @@ import { ReviewRpc } from "../rpc"
 interface ReviewPanelProps {
   ctx: Context
   session: MountedSession
+  fullscreen?: boolean
 }
 
 interface Loaded {
@@ -61,6 +62,18 @@ export function ReviewPanel(props: ReviewPanelProps) {
   }
 
   const rpc = () => props.ctx.client.rpc(ReviewRpc)
+
+  const openFullscreen = () => {
+    if (props.fullscreen) return
+    props.ctx.dialogs.open((dialog) => (
+      <div class="rb-fullscreen">
+        <div class="rb-fullscreen-close">
+          <props.ctx.ui.IconButton icon="close" label="Close fullscreen review" onClick={dialog.close} />
+        </div>
+        <ReviewPanel ctx={props.ctx} session={props.session} fullscreen />
+      </div>
+    ))
+  }
 
   const repoCandidates = () =>
     [
@@ -301,6 +314,8 @@ export function ReviewPanel(props: ReviewPanelProps) {
       onResolve={resolve}
       onReopen={reopen}
       onDeleteThread={deleteThread}
+      fullscreen={props.fullscreen}
+      onFullscreen={props.fullscreen ? undefined : openFullscreen}
     />
   )
 }
