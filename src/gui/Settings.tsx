@@ -11,7 +11,7 @@ export function ReviewSettingsPage(props: { ctx: Context }) {
 
   const load = async () => {
     const session = props.ctx.sessions.current()
-    const directory = session?.listedProject?.worktree ?? session?.project?.worktree ?? session?.directory
+    const directory = session?.directory ?? session?.listedProject?.worktree ?? session?.project?.worktree
     if (!directory) return
     const id = `${directory}:branch`
     setReviewID(id)

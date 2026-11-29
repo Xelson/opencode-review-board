@@ -62,8 +62,14 @@ export function ReviewPanel(props: ReviewPanelProps) {
 
   const rpc = () => props.ctx.client.rpc(ReviewRpc)
 
-  const repo = () =>
-    props.session.listedProject?.worktree ?? props.session.project?.worktree ?? props.session.directory
+  const repoCandidates = () =>
+    [
+      props.session.directory,
+      props.session.listedProject?.worktree,
+      props.session.project?.worktree,
+    ].filter((value, index, all): value is string => !!value && all.indexOf(value) === index)
+
+  const repo = () => repoCandidates()[0] ?? props.session.directory
 
   const apply = (value: Loaded) => {
     setSnapshot(value.snapshot)
@@ -79,7 +85,17 @@ export function ReviewPanel(props: ReviewPanelProps) {
     setLoading(true)
     setError(undefined)
     try {
-      const value = (await rpc().load({ repo: repo(), mode: mode() })) as Loaded
+      let value: Loaded | undefined
+      let lastError: unknown
+      for (const repo of repoCandidates()) {
+        try {
+          value = (await rpc().load({ repo, mode: mode() })) as Loaded
+          break
+        } catch (cause) {
+          lastError = cause
+        }
+      }
+      if (!value) throw lastError
       apply(value)
     } catch (cause) {
       setError(formatError(cause))
