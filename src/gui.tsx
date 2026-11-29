@@ -1,4 +1,4 @@
-import { Command, Panel, Plugin, SettingsPage } from "@opencode/plugin/gui"
+import { Command, MenuItem, Panel, Plugin, SettingsPage } from "@opencode/plugin/gui"
 import { ReviewPanel } from "./gui/ReviewPanel"
 import styles from "./ui/styles.css?inline"
 import { ReviewSettingsPage } from "./gui/Settings"
@@ -21,9 +21,7 @@ export default Plugin.define({
       get title() {
         return ctx.t("panel.title")
       },
-      pinned: true,
-      fallback: true,
-      closable: false,
+      closable: "compact",
       label: () => (
         <span class="rb-panel-tab-label">
           <ctx.ui.Icon name="file-tree" size="small" />
@@ -45,9 +43,20 @@ export default Plugin.define({
         kind: "menu",
         icon: "file-tree",
       },
-      list: () => [tab],
+      list: (input) => (input.open.includes("board") ? [tab] : []),
       render: (props) => <ReviewPanel ctx={ctx} session={props.session} />,
     })
+
+    ctx.add(MenuItem, (): MenuItem => ({
+      menu: "session.panel",
+      id: "board",
+      title: ctx.t("panel.title"),
+      icon: "file-tree",
+      run: () => {
+        const session = ctx.sessions.current()
+        if (session) ctx.layout.open(`${ctx.id}:board`, session)
+      },
+    }))
 
     ctx.add(Command, (): Command => ({
       id: "open",
