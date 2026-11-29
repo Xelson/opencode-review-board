@@ -138,7 +138,15 @@ export function ReviewBoard(props: ReviewBoardProps) {
     <div class="rb-root">
       <header class="rb-toolbar">
         <div class="rb-toolbar-main">
-          <div class="rb-title">Review</div>
+          <UI.Tooltip value={sidebarOpen() ? "Hide file sidebar" : "Show file sidebar"}>
+            <UI.IconButton
+              icon={sidebarOpen() ? "sidebar" : "sidebar-active"}
+              size="small"
+              label={sidebarOpen() ? "Hide file sidebar" : "Show file sidebar"}
+              pressed={sidebarOpen()}
+              onClick={() => setSidebarOpen((value) => !value)}
+            />
+          </UI.Tooltip>
           <UI.Select
             label="Diff mode"
             value={props.snapshot?.mode ?? "branch"}
@@ -166,15 +174,6 @@ export function ReviewBoard(props: ReviewBoardProps) {
           </Show>
         </div>
         <div class="rb-toolbar-actions">
-          <UI.Tooltip value={sidebarOpen() ? "Hide file sidebar" : "Show file sidebar"}>
-            <UI.IconButton
-              icon={sidebarOpen() ? "sidebar" : "sidebar-active"}
-              size="small"
-              label={sidebarOpen() ? "Hide file sidebar" : "Show file sidebar"}
-              pressed={sidebarOpen()}
-              onClick={() => setSidebarOpen((value) => !value)}
-            />
-          </UI.Tooltip>
           <UI.Tooltip value="Comment on selected file">
             <UI.IconButton
               icon="comment"
