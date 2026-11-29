@@ -19,6 +19,7 @@ interface ReviewPanelProps {
   ctx: Context
   session: MountedSession
   fullscreen?: boolean
+  onClose?(): void
 }
 
 interface Loaded {
@@ -67,10 +68,7 @@ export function ReviewPanel(props: ReviewPanelProps) {
     if (props.fullscreen) return
     props.ctx.dialogs.open((dialog) => (
       <div class="rb-fullscreen">
-        <div class="rb-fullscreen-close">
-          <props.ctx.ui.IconButton icon="close" label="Close fullscreen review" onClick={dialog.close} />
-        </div>
-        <ReviewPanel ctx={props.ctx} session={props.session} fullscreen />
+        <ReviewPanel ctx={props.ctx} session={props.session} fullscreen onClose={dialog.close} />
       </div>
     ))
   }
@@ -316,6 +314,7 @@ export function ReviewPanel(props: ReviewPanelProps) {
       onDeleteThread={deleteThread}
       fullscreen={props.fullscreen}
       onFullscreen={props.fullscreen ? undefined : openFullscreen}
+      onClose={props.fullscreen ? props.onClose : undefined}
     />
   )
 }

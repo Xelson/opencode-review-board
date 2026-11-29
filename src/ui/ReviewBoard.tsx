@@ -9,6 +9,7 @@ import type {
   ReviewSide,
 } from "../core/types"
 import { DiffStream, type CommentDraft } from "./DiffStream"
+import { orderReviewFiles } from "../core/order"
 import { TreePanel } from "./TreePanel"
 import { fallbackUi, type ReviewUi } from "./ui"
 
@@ -39,6 +40,7 @@ export interface ReviewBoardProps {
   onDeleteThread(threadID: string): void
   fullscreen?: boolean
   onFullscreen?(): void
+  onClose?(): void
 }
 
 export function ReviewBoard(props: ReviewBoardProps) {
@@ -81,6 +83,9 @@ export function ReviewBoard(props: ReviewBoardProps) {
   })
 
   const selectedFile = createMemo(() => props.files.find((file) => file.path === props.selected))
+  const orderedFiles = createMemo(() =>
+    orderReviewFiles(props.files, props.viewed, props.settings.treeView, props.settings.groupViewed),
+  )
 
   const isViewed = (file: ParsedReviewFile) => props.viewed[file.path] === file.viewedKey
 
@@ -195,6 +200,16 @@ export function ReviewBoard(props: ReviewBoardProps) {
               />
             </UI.Tooltip>
           </Show>
+          <Show when={props.onClose}>
+            <UI.Tooltip value="Close fullscreen review">
+              <UI.IconButton
+                icon="close"
+                size="small"
+                label="Close fullscreen review"
+                onClick={() => props.onClose?.()}
+              />
+            </UI.Tooltip>
+          </Show>
         </div>
       </header>
 
@@ -245,7 +260,7 @@ export function ReviewBoard(props: ReviewBoardProps) {
                 fallback={<div class="rb-state">No changes in this mode.</div>}
               >
                 <DiffStream
-                  files={props.files}
+                  files={orderedFiles()}
                   threads={props.threads}
                   viewed={props.viewed}
                   selected={props.selected}
@@ -279,7 +294,7 @@ export function ReviewBoard(props: ReviewBoardProps) {
             </div>
             <textarea
               class="rb-draft-input"
-              autofocus
+              ref={(el) => queueMicrotask(() => el.focus())}
               rows={3}
               placeholder="Leave a comment for the agent…"
               value={draftText()}

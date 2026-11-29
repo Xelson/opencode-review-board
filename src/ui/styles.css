@@ -692,6 +692,7 @@ body {
   display: flex;
   padding: 18px;
   background: var(--rb-bg);
+  pointer-events: auto;
 }
 
 .rb-fullscreen > .rb-root {
@@ -703,9 +704,3 @@ body {
   overflow: hidden;
 }
 
-.rb-fullscreen-close {
-  position: fixed;
-  top: 28px;
-  right: 28px;
-  z-index: 101;
-}
