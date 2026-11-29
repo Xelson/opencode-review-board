@@ -633,3 +633,54 @@ body {
 .rb-flat-row {
   height: 100%;
 }
+
+.rb-tree-section-row {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  border: 0;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+
+.rb-tree-chevron {
+  width: 18px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--rb-faint);
+}
+
+.rb-viewed-check {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 1px solid var(--rb-border);
+  border-radius: 4px;
+  background: transparent;
+  color: transparent;
+  font: 11px/1 var(--rb-font);
+  cursor: pointer;
+  appearance: none;
+}
+
+.rb-viewed-check.is-checked {
+  background: var(--rb-accent-bg);
+  border-color: var(--rb-accent-bg);
+  color: #fff;
+}
+
+.rb-viewed-check.is-mixed {
+  background: var(--rb-layer-strong);
+  border-color: var(--rb-accent);
+  color: var(--rb-accent);
+}
+
+.rb-tree-name {
+  padding-right: 4px;
+}

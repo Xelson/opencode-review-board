@@ -21,6 +21,7 @@ export interface ReviewBoardProps {
   selected?: string
   loading: boolean
   error?: string
+  storageKey?: string
   theme?: "light" | "dark" | "system"
   ui?: ReviewUi
   onRefresh(): void
@@ -28,12 +29,14 @@ export interface ReviewBoardProps {
   onSettingsChange(patch: Partial<ReviewSettings>): void
   onSelect(path: string): void
   onToggleViewed(path: string): void
+  onSetViewed(paths: string[], viewed: boolean): void
   onMarkAllViewed(): void
   onUnmarkAllViewed(): void
   onCreateThread(draft: CommentDraft, text: string): void
   onReply(threadID: string, text: string): void
   onResolve(threadID: string): void
   onReopen(threadID: string): void
+  onDeleteThread(threadID: string): void
 }
 
 export function ReviewBoard(props: ReviewBoardProps) {
@@ -61,6 +64,7 @@ export function ReviewBoard(props: ReviewBoardProps) {
   const [draftText, setDraftText] = createSignal("")
   const [showSettings, setShowSettings] = createSignal(false)
   const [sidebarWidth, setSidebarWidth] = createSignal(300)
+  const [sidebarOpen, setSidebarOpen] = createSignal(true)
   const [collapsed, setCollapsed] = createSignal<Record<string, boolean>>({})
 
   const stats = createMemo(() => {
@@ -162,6 +166,15 @@ export function ReviewBoard(props: ReviewBoardProps) {
           </Show>
         </div>
         <div class="rb-toolbar-actions">
+          <UI.Tooltip value={sidebarOpen() ? "Hide file sidebar" : "Show file sidebar"}>
+            <UI.IconButton
+              icon={sidebarOpen() ? "sidebar" : "sidebar-active"}
+              size="small"
+              label={sidebarOpen() ? "Hide file sidebar" : "Show file sidebar"}
+              pressed={sidebarOpen()}
+              onClick={() => setSidebarOpen((value) => !value)}
+            />
+          </UI.Tooltip>
           <UI.Tooltip value="Comment on selected file">
             <UI.IconButton
               icon="comment"
@@ -216,7 +229,8 @@ export function ReviewBoard(props: ReviewBoardProps) {
       </header>
 
       <div class="rb-body">
-        <aside class="rb-sidebar" style={{ width: `${sidebarWidth()}px` }}>
+        <Show when={sidebarOpen()}>
+          <aside class="rb-sidebar" style={{ width: `${sidebarWidth()}px` }}>
           <TreePanel
             files={props.files}
             viewed={props.viewed}
@@ -224,15 +238,18 @@ export function ReviewBoard(props: ReviewBoardProps) {
             view={props.settings.treeView}
             density={props.settings.treeDensity}
             groupViewed={props.settings.groupViewed}
+            storageKey={props.storageKey}
             theme={props.theme}
             ui={props.ui ?? fallbackUi}
             onSelect={props.onSelect}
             onToggleViewed={props.onToggleViewed}
+            onSetViewed={props.onSetViewed}
             onMarkAllViewed={props.onMarkAllViewed}
             onUnmarkAllViewed={props.onUnmarkAllViewed}
           />
-        </aside>
-        <div class="rb-resize" onPointerDown={beginResize} />
+          </aside>
+          <div class="rb-resize" onPointerDown={beginResize} />
+        </Show>
         <main class="rb-main">
           <Show
             when={!props.error}
@@ -263,6 +280,7 @@ export function ReviewBoard(props: ReviewBoardProps) {
                   viewed={props.viewed}
                   selected={props.selected}
                   wrap={props.settings.wrap}
+                  storageKey={props.storageKey}
                   theme={props.theme}
                   onSelectFile={props.onSelect}
                   onToggleViewed={toggleViewed}
@@ -272,6 +290,7 @@ export function ReviewBoard(props: ReviewBoardProps) {
                   onReply={props.onReply}
                   onResolve={props.onResolve}
                   onReopen={props.onReopen}
+                  onDeleteThread={props.onDeleteThread}
                 />
               </Show>
             </Show>

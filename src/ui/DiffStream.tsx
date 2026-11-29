@@ -20,6 +20,7 @@ interface DiffStreamProps {
   viewed: ReviewViewed
   selected?: string
   wrap: boolean
+  storageKey?: string
   theme?: "light" | "dark" | "system"
   onSelectFile(path: string): void
   onToggleViewed(path: string): void
@@ -29,11 +30,25 @@ interface DiffStreamProps {
   onReply(threadID: string, text: string): void
   onResolve(threadID: string): void
   onReopen(threadID: string): void
+  onDeleteThread(threadID: string): void
 }
 
 const DIFF_CSS = `
 [data-diffs-header] {
   background: var(--rb-bg, var(--color-v2-background-bg-base, #0f0f10));
+}
+[data-separator="line-info"] {
+  height: 24px;
+  margin-block: 2px;
+  opacity: .68;
+}
+[data-separator="line-info"] [data-separator-wrapper] {
+  background: var(--rb-bg, var(--color-v2-background-bg-base, #0f0f10));
+}
+[data-separator="line-info"] [data-separator-content] {
+  color: var(--rb-muted, #9a9a9a);
+  font-size: 11px;
+  font-weight: 400;
 }
 .rb-file-header[data-selected="true"] {
   box-shadow: inset 2px 0 0 var(--rb-accent, #8ab4f8);
@@ -44,6 +59,8 @@ const DIFF_CSS = `
   align-items: center;
   gap: 8px;
   min-width: 0;
+  min-height: 28px;
+  line-height: 1.2;
   font-family: var(--font-family-sans, ui-sans-serif, system-ui, sans-serif);
   font-size: 12px;
   color: var(--rb-fg, var(--color-v2-text-text-base, #e6e6e6));
@@ -52,8 +69,8 @@ const DIFF_CSS = `
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 16px;
-  height: 18px;
+  width: 24px;
+  height: 28px;
   border: 0;
   background: transparent;
   color: var(--rb-muted, var(--color-v2-text-text-muted, #9a9a9a));
@@ -84,6 +101,8 @@ const DIFF_CSS = `
   color: #fff;
 }
 .rb-file-header .rb-path {
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -97,6 +116,9 @@ const DIFF_CSS = `
 }
 .rb-file-header .rb-stat {
   flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   font-family: var(--font-family-mono, ui-monospace, monospace);
   font-size: 11px;
 }
@@ -137,10 +159,28 @@ const DIFF_CSS = `
   padding: 2px 4px;
 }
 .rb-thread button:hover { text-decoration: underline; }
+.rb-thread .rb-thread-delete { color: var(--rb-del, #f85149); }
+.rb-avatar {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  font: 9px/1 var(--font-family-sans, sans-serif);
+  font-weight: 600;
+}
+.rb-avatar.is-user { background: var(--rb-accent-bg, #2563eb); color: #fff; }
+.rb-avatar.is-agent { background: transparent; color: var(--rb-accent, #8ab4f8); border: 1px solid var(--rb-accent, #8ab4f8); border-radius: 4px; }
+.rb-markdown { display: flex; flex-direction: column; gap: 3px; }
+.rb-markdown ul, .rb-markdown ol { margin: 2px 0; padding-left: 18px; }
+.rb-markdown code { font-family: var(--font-family-mono, monospace); background: var(--rb-bg, #111); border: 1px solid var(--rb-border, #333); border-radius: 3px; padding: 0 3px; }
+.rb-markdown a { color: var(--rb-accent, #8ab4f8); }
 .rb-thread-messages { display: flex; flex-direction: column; }
 .rb-message { padding: 7px 10px; border-top: 1px solid var(--color-v2-border-border-muted, #262626); }
 .rb-message:first-child { border-top: 0; }
-.rb-message-head { display: flex; gap: 6px; align-items: baseline; opacity: .65; font-size: 11px; margin-bottom: 3px; }
+.rb-message-head { display: flex; gap: 6px; align-items: center; opacity: .8; font-size: 11px; margin-bottom: 3px; }
 .rb-message-author[data-agent="true"] { color: var(--color-v2-text-text-accent, #8ab4f8); opacity: 1; }
 .rb-message-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .rb-thread-reply { display: flex; gap: 6px; padding: 8px 10px; border-top: 1px solid var(--color-v2-border-border-muted, #262626); }
@@ -262,6 +302,7 @@ export function DiffStream(props: DiffStreamProps) {
         onReply: props.onReply,
         onResolve: props.onResolve,
         onReopen: props.onReopen,
+        onDelete: props.onDeleteThread,
       })
     },
     renderCustomHeader(diff: { name: string; prevName?: string }) {
@@ -285,9 +326,14 @@ export function DiffStream(props: DiffStreamProps) {
     view = new CodeView<ReviewThread>(options() as any, diffWorkerPool())
     view.setup(host)
     view.setItems(items())
-    requestAnimationFrame(() => {
-      if (props.selected) view?.scrollTo({ type: "item", id: props.selected, align: "start" })
-    })
+    const restored = restoreScroll()
+    if (restored) {
+      lastSelected = props.selected
+    } else {
+      requestAnimationFrame(() => {
+        if (props.selected) view?.scrollTo({ type: "item", id: props.selected, align: "start" })
+      })
+    }
   })
 
   createEffect(() => {
@@ -303,6 +349,35 @@ export function DiffStream(props: DiffStreamProps) {
     if (!view || !selected || selected === lastSelected) return
     lastSelected = selected
     requestAnimationFrame(() => view?.scrollTo({ type: "item", id: selected, align: "start" }))
+  })
+
+  const scrollStorageKey = () => (props.storageKey ? `review-board:diff:${props.storageKey}` : undefined)
+
+  const restoreScroll = () => {
+    const key = scrollStorageKey()
+    if (!key) return false
+    const saved = Number(sessionStorage.getItem(key))
+    if (saved > 0) {
+      const apply = () => {
+        if (host) host.scrollTop = saved
+      }
+      requestAnimationFrame(() => requestAnimationFrame(apply))
+      setTimeout(apply, 120)
+      setTimeout(apply, 350)
+      return true
+    }
+    return false
+  }
+
+  onMount(() => {
+    const key = scrollStorageKey()
+    if (!key) return
+    const save = () => sessionStorage.setItem(key, String(host.scrollTop))
+    host.addEventListener("scroll", save, { passive: true })
+    onCleanup(() => {
+      save()
+      host.removeEventListener("scroll", save)
+    })
   })
 
   onCleanup(() => view?.cleanUp())
@@ -328,7 +403,9 @@ function renderHeader(
   collapse.type = "button"
   collapse.className = "rb-collapse"
   collapse.title = collapsed ? "Expand file" : "Collapse file"
-  collapse.textContent = collapsed ? "▸" : "▾"
+  collapse.innerHTML = collapsed
+    ? '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+    : '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M3.5 6 8 10.5 12.5 6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>' 
   collapse.addEventListener("click", (event) => {
     event.stopPropagation()
     onToggleCollapsed()
@@ -388,6 +465,7 @@ function renderThread(
     onReply(threadID: string, text: string): void
     onResolve(threadID: string): void
     onReopen(threadID: string): void
+    onDelete(threadID: string): void
   },
 ) {
   const root = document.createElement("div")
@@ -421,6 +499,15 @@ function renderThread(
     reopen.addEventListener("click", () => callbacks.onReopen(thread.id))
     head.append(reopen)
   }
+
+  const remove = document.createElement("button")
+  remove.type = "button"
+  remove.className = "rb-thread-delete"
+  remove.textContent = "Delete"
+  remove.title = "Delete this comment"
+  remove.addEventListener("click", () => callbacks.onDelete(thread.id))
+  head.append(remove)
+
   root.append(head)
 
   const messages = document.createElement("div")
@@ -450,21 +537,101 @@ function renderThread(
   return root
 }
 
+const inlinePattern = /(\*\*[^*]+\*\*|`[^`]+`|\*[^*]+\*|\[[^\]]+\]\([^)]+\))/g
+
+function appendInline(parent: Element, value: string) {
+  const parts = value.split(inlinePattern)
+  for (const part of parts) {
+    if (!part) continue
+    if (part.startsWith("**") && part.endsWith("**")) {
+      const strong = document.createElement("strong")
+      strong.textContent = part.slice(2, -2)
+      parent.append(strong)
+    } else if (part.startsWith("`") && part.endsWith("`")) {
+      const code = document.createElement("code")
+      code.textContent = part.slice(1, -1)
+      parent.append(code)
+    } else if (part.startsWith("*") && part.endsWith("*")) {
+      const em = document.createElement("em")
+      em.textContent = part.slice(1, -1)
+      parent.append(em)
+    } else {
+      const match = /^\[([^\]]+)\]\(([^)]+)\)$/.exec(part)
+      if (match && /^https?:\/\//i.test(match[2])) {
+        const link = document.createElement("a")
+        link.textContent = match[1]
+        link.href = match[2]
+        link.target = "_blank"
+        link.rel = "noreferrer"
+        parent.append(link)
+      } else {
+        parent.append(document.createTextNode(part))
+      }
+    }
+  }
+}
+
+function renderMarkdown(value: string) {
+  const root = document.createElement("div")
+  root.className = "rb-markdown"
+  const lines = value.split("\n")
+  let list: HTMLUListElement | HTMLOListElement | undefined
+
+  const closeList = () => {
+    list = undefined
+  }
+
+  for (const line of lines) {
+    const bullet = /^\s*[-*]\s+(.*)$/.exec(line)
+    const numbered = /^\s*\d+\.\s+(.*)$/.exec(line)
+    if (bullet || numbered) {
+      const tag = bullet ? "ul" : "ol"
+      if (!list || list.tagName.toLowerCase() !== tag) {
+        list = document.createElement(tag)
+        root.append(list)
+      }
+      const item = document.createElement("li")
+      appendInline(item, (bullet ?? numbered)![1])
+      list.append(item)
+      continue
+    }
+    closeList()
+    if (!line.trim()) {
+      root.append(document.createElement("br"))
+      continue
+    }
+    const paragraph = document.createElement("div")
+    appendInline(paragraph, line)
+    root.append(paragraph)
+  }
+
+  return root
+}
+
 function renderMessage(message: ThreadMessage) {
   const root = document.createElement("div")
   root.className = "rb-message"
   const head = document.createElement("div")
   head.className = "rb-message-head"
+  const avatar = document.createElement("span")
+  avatar.className = `rb-avatar is-${message.author}`
+  avatar.setAttribute("aria-hidden", "true")
+  avatar.textContent = message.author === "agent" ? "A" : message.author === "user" ? "Y" : "S"
+
   const author = document.createElement("span")
   author.className = "rb-message-author"
   author.dataset.agent = String(message.author === "agent")
   author.textContent = message.author === "agent" ? "Agent" : message.author === "user" ? "You" : "System"
   const time = document.createElement("span")
-  time.textContent = new Date(message.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
-  head.append(author, time)
+  time.textContent = new Date(message.createdAt).toLocaleTimeString([], {
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  })
+  head.append(avatar, author, time)
   const text = document.createElement("div")
   text.className = "rb-message-text"
-  text.textContent = message.text
+  text.append(renderMarkdown(message.text))
   root.append(head, text)
   return root
 }

@@ -119,6 +119,14 @@ export default Plugin.define({
         return { ok: true }
       },
 
+      async threadDelete(input: any) {
+        await mutateState(store, input.reviewID, (state) => {
+          state.threads = state.threads.filter((thread) => thread.id !== input.threadID)
+        })
+        await rpc.events.emit("changed", { reviewID: input.reviewID })
+        return { ok: true }
+      },
+
       async settingsSet(input: any) {
         await mutateState(store, input.reviewID, (state) => {
           state.settings = { ...state.settings, ...(input.settings as Partial<ReviewSettings>) }

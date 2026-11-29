@@ -164,6 +164,20 @@ export function ReviewPanel(props: ReviewPanelProps) {
       .catch((cause) => setError(formatError(cause)))
   }
 
+  const setViewedMany = (paths: string[], nextViewed: boolean) => {
+    const id = reviewID()
+    if (!id) return
+    const next = { ...viewed() }
+    for (const path of paths) {
+      const file = files().find((item) => item.path === path)
+      if (!file) continue
+      if (nextViewed) next[path] = file.viewedKey
+      else delete next[path]
+    }
+    setViewed(next)
+    void rpc().viewedSetMany({ reviewID: id, viewed: next }).catch((cause) => setError(formatError(cause)))
+  }
+
   const markAllViewed = () => {
     const id = reviewID()
     if (!id) return
@@ -243,6 +257,13 @@ export function ReviewPanel(props: ReviewPanelProps) {
     void rpc().threadResolve({ reviewID: id, threadID, by: "user" }).catch(() => {})
   }
 
+  const deleteThread = (threadID: string) => {
+    const id = reviewID()
+    if (!id) return
+    setThreads((current) => current.filter((thread) => thread.id !== threadID))
+    void rpc().threadDelete({ reviewID: id, threadID }).catch(() => {})
+  }
+
   const reopen = (threadID: string) => {
     const id = reviewID()
     if (!id) return
@@ -264,6 +285,7 @@ export function ReviewPanel(props: ReviewPanelProps) {
       selected={selected()}
       loading={loading()}
       error={error()}
+      storageKey={reviewID()}
       theme={props.ctx.appearance.mode()}
       ui={props.ctx.ui as unknown as ReviewUi}
       onRefresh={() => void load()}
@@ -271,12 +293,14 @@ export function ReviewPanel(props: ReviewPanelProps) {
       onSettingsChange={updateSettings}
       onSelect={setSelected}
       onToggleViewed={toggleViewed}
+      onSetViewed={setViewedMany}
       onMarkAllViewed={markAllViewed}
       onUnmarkAllViewed={unmarkAllViewed}
       onCreateThread={createThread}
       onReply={reply}
       onResolve={resolve}
       onReopen={reopen}
+      onDeleteThread={deleteThread}
     />
   )
 }

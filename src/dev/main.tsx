@@ -121,6 +121,19 @@ function App() {
     })
   }
 
+  const setViewedMany = (paths: string[], viewed: boolean) => {
+    setViewed((current) => {
+      const next = { ...current }
+      for (const path of paths) {
+        const file = files().find((item) => item.path === path)
+        if (!file) continue
+        if (viewed) next[path] = file.viewedKey
+        else delete next[path]
+      }
+      return next
+    })
+  }
+
   const markAllViewed = () => {
     setViewed(() => Object.fromEntries(files().map((file) => [file.path, file.viewedKey])))
   }
@@ -163,6 +176,10 @@ function App() {
     )
   }
 
+  const deleteThread = (threadID: string) => {
+    setThreads((current) => current.filter((thread) => thread.id !== threadID))
+  }
+
   const reopen = (threadID: string) => {
     setThreads((current) =>
       current.map((thread) =>
@@ -200,18 +217,21 @@ function App() {
           selected={selected()}
           loading={loading()}
           error={error()}
+          storageKey={snapshot()?.id}
           theme={theme()}
           onRefresh={() => void load()}
           onModeChange={changeMode}
           onSettingsChange={updateSettings}
           onSelect={setSelected}
           onToggleViewed={toggleViewed}
+          onSetViewed={setViewedMany}
           onMarkAllViewed={markAllViewed}
           onUnmarkAllViewed={unmarkAllViewed}
           onCreateThread={createThread}
           onReply={reply}
           onResolve={resolve}
           onReopen={reopen}
+          onDeleteThread={deleteThread}
         />
       </div>
     </div>

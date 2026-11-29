@@ -93,6 +93,15 @@ export const ReviewRpc = Rpc.define({
       },
       output: object,
     },
+    threadDelete: {
+      input: {
+        type: "object",
+        properties: { reviewID: string, threadID: string },
+        required: ["reviewID", "threadID"],
+        additionalProperties: false,
+      },
+      output: object,
+    },
     settingsSet: {
       input: {
         type: "object",

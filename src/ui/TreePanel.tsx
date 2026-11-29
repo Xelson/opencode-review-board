@@ -1,4 +1,4 @@
-import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js"
+import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js"
 import type { ParsedReviewFile, ReviewViewed, TreeDensity, TreeView } from "../core/types"
 import { fallbackUi, type ReviewUi } from "./ui"
 
@@ -9,17 +9,21 @@ interface TreePanelProps {
   view: TreeView
   density: TreeDensity
   groupViewed: boolean
+  storageKey?: string
   theme?: "light" | "dark" | "system"
   ui?: ReviewUi
   onSelect(path: string): void
   onToggleViewed(path: string): void
+  onSetViewed(paths: string[], viewed: boolean): void
   onMarkAllViewed(): void
   onUnmarkAllViewed(): void
 }
 
 interface FileGroup {
+  key?: string
   title?: string
   count?: number
+  collapsed?: boolean
   files: ParsedReviewFile[]
 }
 
@@ -39,7 +43,7 @@ export function TreePanel(props: TreePanelProps) {
       return (props.ui ?? fallbackUi).Tooltip
     },
   }
-  const [showViewed, setShowViewed] = createSignal(true)
+  const [collapsed, setCollapsed] = createSignal<Record<string, boolean>>({})
   const [query, setQuery] = createSignal("")
 
   const filtered = createMemo(() => {
@@ -55,14 +59,24 @@ export function TreePanel(props: TreePanelProps) {
     const open = files.filter((file) => !isViewed(file))
     const done = files.filter(isViewed)
     return [
-      { title: "Not viewed", count: open.length, files: open },
       {
+        key: "open",
+        title: "Not viewed",
+        count: open.length,
+        collapsed: collapsed().open,
+        files: collapsed().open ? [] : open,
+      },
+      {
+        key: "viewed",
         title: "Viewed",
         count: done.length,
-        files: showViewed() ? done : [],
+        collapsed: collapsed().viewed,
+        files: collapsed().viewed ? [] : done,
       },
     ]
   })
+
+  const toggleGroup = (key: string) => setCollapsed((current) => ({ ...current, [key]: !current[key] }))
 
   return (
     <div class="rb-tree-panel">
@@ -70,12 +84,12 @@ export function TreePanel(props: TreePanelProps) {
         <div class="rb-tree-toolbar-title">Files</div>
         <div class="rb-tree-toolbar-actions">
           <Show when={props.groupViewed && !query().trim()}>
-            <UI.Tooltip value={showViewed() ? "Hide viewed files" : "Show viewed files"}>
+            <UI.Tooltip value={collapsed().viewed ? "Show viewed files" : "Hide viewed files"}>
               <UI.IconButton
-                icon={showViewed() ? "outline-eye-slash" : "outline-eye"}
+                icon={collapsed().viewed ? "outline-eye" : "outline-eye-slash"}
                 size="small"
-                label={showViewed() ? "Hide viewed files" : "Show viewed files"}
-                onClick={() => setShowViewed((value) => !value)}
+                label={collapsed().viewed ? "Show viewed files" : "Hide viewed files"}
+                onClick={() => setCollapsed((value) => ({ ...value, viewed: !value.viewed }))}
               />
             </UI.Tooltip>
           </Show>
@@ -120,6 +134,8 @@ export function TreePanel(props: TreePanelProps) {
               density={props.density}
               onSelect={props.onSelect}
               onToggleViewed={props.onToggleViewed}
+              onToggleGroup={toggleGroup}
+              storageKey={props.storageKey}
             />
           }
         >
@@ -131,6 +147,10 @@ export function TreePanel(props: TreePanelProps) {
             ui={ui()}
             onSelect={props.onSelect}
             onToggleViewed={props.onToggleViewed}
+            onSetViewed={props.onSetViewed}
+            onToggleGroup={toggleGroup}
+            allFiles={props.files}
+            storageKey={props.storageKey}
           />
         </Show>
       </div>
@@ -141,6 +161,8 @@ export function TreePanel(props: TreePanelProps) {
 interface VirtualProps {
   count: number
   rowHeight: number
+  storageKey?: string
+  sticky?(index: number): boolean
   render(index: number): import("solid-js").JSX.Element
 }
 
@@ -149,11 +171,43 @@ function VirtualList(props: VirtualProps) {
   const [scrollTop, setScrollTop] = createSignal(0)
   const [viewport, setViewport] = createSignal(0)
 
+  const storage = () => (props.storageKey ? `review-board:tree:${props.storageKey}` : undefined)
+  const savedScroll = () => Number(storage() ? sessionStorage.getItem(storage()!) : 0)
+  let restored = false
+
+  createEffect(() => {
+    if (restored || props.count === 0) return
+    const saved = savedScroll()
+    if (!saved) return
+    restored = true
+    requestAnimationFrame(() => {
+      if (scroll) scroll.scrollTop = saved
+    })
+  })
+
   onMount(() => {
     const observer = new ResizeObserver(() => setViewport(scroll.clientHeight))
     observer.observe(scroll)
     setViewport(scroll.clientHeight)
-    onCleanup(() => observer.disconnect())
+    const saved = savedScroll()
+    if (saved > 0) {
+      const apply = () => {
+        if (scroll) scroll.scrollTop = saved
+      }
+      requestAnimationFrame(() => requestAnimationFrame(apply))
+      setTimeout(apply, 120)
+      setTimeout(apply, 350)
+    }
+    const save = () => {
+      const key = storage()
+      if (key) sessionStorage.setItem(key, String(scroll.scrollTop))
+    }
+    scroll.addEventListener("scroll", save, { passive: true })
+    onCleanup(() => {
+      save()
+      scroll.removeEventListener("scroll", save)
+      observer.disconnect()
+    })
   })
 
   const range = createMemo(() => {
@@ -164,24 +218,15 @@ function VirtualList(props: VirtualProps) {
 
   return (
     <div class="rb-virtual" ref={scroll} onScroll={(event) => setScrollTop(event.currentTarget.scrollTop)}>
-      <div style={{ height: `${props.count * props.rowHeight}px`, position: "relative" }}>
-        <For each={Array.from({ length: Math.max(0, range().end - range().start) }, (_, index) => range().start + index)}>
-          {(index) => (
-            <div
-              style={{
-                position: "absolute",
-                top: "0",
-                left: "0",
-                width: "100%",
-                transform: `translateY(${index * props.rowHeight}px)`,
-                height: `${props.rowHeight}px`,
-              }}
-            >
-              {props.render(index)}
-            </div>
-          )}
-        </For>
-      </div>
+      <div style={{ height: `${range().start * props.rowHeight}px` }} />
+      <For each={Array.from({ length: Math.max(0, range().end - range().start) }, (_, index) => range().start + index)}>
+        {(index) => (
+          <div style={props.sticky?.(index) ? { display: "contents" } : { height: `${props.rowHeight}px` }}>
+            {props.render(index)}
+          </div>
+        )}
+      </For>
+      <div style={{ height: `${Math.max(0, props.count - range().end) * props.rowHeight}px` }} />
     </div>
   )
 }
@@ -199,12 +244,42 @@ function splitPath(path: string) {
   return { dir: path.slice(0, index + 1), name: path.slice(index + 1) }
 }
 
-function SectionRow(props: { title: string; count: number }) {
+function SectionRow(props: {
+  title: string
+  count: number
+  height: number
+  collapsed?: boolean
+  onToggle?(): void
+}) {
   return (
-    <div class="rb-tree-section-row">
+    <button type="button" class="rb-tree-section-row" style={{ height: `${props.height}px` }} onClick={props.onToggle}>
+      <span class="rb-tree-section-caret">{props.collapsed ? "▸" : "▾"}</span>
       <span>{props.title}</span>
       <span class="rb-tree-section-count">{props.count}</span>
-    </div>
+    </button>
+  )
+}
+
+function ViewedCheck(props: {
+  state: "checked" | "mixed" | "unchecked"
+  label: string
+  onToggle(): void
+}) {
+  return (
+    <button
+      type="button"
+      class={`rb-viewed-check is-${props.state}`}
+      role="checkbox"
+      aria-checked={props.state === "mixed" ? "mixed" : props.state === "checked"}
+      aria-label={props.label}
+      title={props.label}
+      onClick={(event) => {
+        event.stopPropagation()
+        props.onToggle()
+      }}
+    >
+      {props.state === "checked" ? "✓" : props.state === "mixed" ? "–" : ""}
+    </button>
   )
 }
 
@@ -215,9 +290,17 @@ function FlatFiles(props: {
   density: TreeDensity
   onSelect(path: string): void
   onToggleViewed(path: string): void
+  onToggleGroup(key: string): void
+  storageKey?: string
 }) {
   const height = () => DENSITY[props.density].height
+  const [version, setVersion] = createSignal(0)
+  createEffect(() => {
+    props.viewed
+    setVersion((value) => value + 1)
+  })
   const rows = createMemo(() => {
+    version()
     const result: ({ kind: "section"; group: FileGroup } | { kind: "file"; file: ParsedReviewFile })[] = []
     for (const group of props.groups) {
       if (group.title) result.push({ kind: "section", group })
@@ -230,9 +313,20 @@ function FlatFiles(props: {
     <VirtualList
       count={rows().length}
       rowHeight={height()}
+      storageKey={props.storageKey}
+      sticky={(index) => rows()[index]?.kind === "section"}
       render={(index) => {
         const row = rows()[index]
-        if (row.kind === "section") return <SectionRow title={row.group.title!} count={row.group.count!} />
+        if (row.kind === "section")
+          return (
+            <SectionRow
+              title={row.group.title!}
+              count={row.group.count!}
+              height={height()}
+              collapsed={row.group.collapsed}
+              onToggle={() => props.onToggleGroup(row.group.key!)}
+            />
+          )
         const file = row.file
         const viewed = () => props.viewed[file.path] === file.viewedKey
         const path = () => splitPath(file.path)
@@ -250,17 +344,11 @@ function FlatFiles(props: {
               <span class="rb-add">+{file.additions}</span>
               <span class="rb-del">-{file.deletions}</span>
             </span>
-            <button
-              type="button"
-              class={`rb-viewed-dot ${viewed() ? "is-viewed" : ""}`}
-              title={viewed() ? "Mark unviewed" : "Mark viewed"}
-              onClick={(event) => {
-                event.stopPropagation()
-                props.onToggleViewed(file.path)
-              }}
-            >
-              {viewed() ? "✓" : ""}
-            </button>
+            <ViewedCheck
+              state={viewed() ? "checked" : "unchecked"}
+              label={viewed() ? "Mark unviewed" : "Mark viewed"}
+              onToggle={() => props.onToggleViewed(file.path)}
+            />
           </div>
         )
       }}
@@ -274,6 +362,7 @@ interface TreeNode {
   name: string
   depth: number
   file?: ParsedReviewFile
+  files: ParsedReviewFile[]
   children: TreeNode[]
 }
 
@@ -284,7 +373,7 @@ function buildTree(files: ParsedReviewFile[]) {
   const folder = (path: string, name: string, depth: number, parent: TreeNode[]) => {
     const existing = folders.get(path)
     if (existing) return existing
-    const node: TreeNode = { kind: "folder", path, name, depth, children: [] }
+    const node: TreeNode = { kind: "folder", path, name, depth, files: [], children: [] }
     folders.set(path, node)
     parent.push(node)
     return node
@@ -297,7 +386,7 @@ function buildTree(files: ParsedReviewFile[]) {
     parts.forEach((part, index) => {
       prefix += `${index === 0 ? "" : "/"}${part}`
       if (index === parts.length - 1) {
-        parent.push({ kind: "file", path: file.path, name: part, depth: index, file, children: [] })
+        parent.push({ kind: "file", path: file.path, name: part, depth: index, file, files: [file], children: [] })
         return
       }
       const node = folder(`${prefix}/`, part, index, parent)
@@ -310,6 +399,12 @@ function buildTree(files: ParsedReviewFile[]) {
     nodes.forEach((node) => sort(node.children))
   }
   sort(roots)
+  const collect = (node: TreeNode): ParsedReviewFile[] => {
+    if (node.kind === "file") return node.files
+    node.files = node.children.flatMap(collect)
+    return node.files
+  }
+  roots.forEach(collect)
   return roots
 }
 
@@ -321,11 +416,21 @@ function PathFiles(props: {
   ui: ReviewUi
   onSelect(path: string): void
   onToggleViewed(path: string): void
+  onSetViewed(paths: string[], viewed: boolean): void
+  onToggleGroup(key: string): void
+  allFiles: ParsedReviewFile[]
+  storageKey?: string
 }) {
   const [closed, setClosed] = createSignal<Record<string, boolean>>({})
   const metrics = () => DENSITY[props.density]
+  const [version, setVersion] = createSignal(0)
+  createEffect(() => {
+    props.viewed
+    setVersion((value) => value + 1)
+  })
 
   const rows = createMemo(() => {
+    version()
     const result: ({ kind: "section"; group: FileGroup } | { kind: "node"; node: TreeNode })[] = []
     for (const group of props.groups) {
       if (group.title) result.push({ kind: "section", group })
@@ -346,14 +451,29 @@ function PathFiles(props: {
     <VirtualList
       count={rows().length}
       rowHeight={metrics().height}
+      storageKey={props.storageKey}
+      sticky={(index) => rows()[index]?.kind === "section"}
       render={(index) => {
         const row = rows()[index]
-        if (row.kind === "section") return <SectionRow title={row.group.title!} count={row.group.count!} />
+        if (row.kind === "section")
+          return (
+            <SectionRow
+              title={row.group.title!}
+              count={row.group.count!}
+              height={metrics().height}
+              collapsed={row.group.collapsed}
+              onToggle={() => props.onToggleGroup(row.group.key!)}
+            />
+          )
         const node = row.node
         const isFolder = node.kind === "folder"
         const expanded = isFolder && !closed()[node.path]
         const file = node.file
         const viewed = !!file && props.viewed[file.path] === file.viewedKey
+        const folderFiles = props.allFiles.filter((item) => item.path.startsWith(node.path))
+        const folderViewed = folderFiles.filter((item) => props.viewed[item.path] === item.viewedKey).length
+        const folderState =
+          folderViewed === 0 ? "unchecked" : folderViewed === folderFiles.length ? "checked" : "mixed"
         return (
           <div
             class={`rb-tree-row ${file?.path === props.selected ? "rb-tree-selected" : ""}`}
@@ -373,7 +493,7 @@ function PathFiles(props: {
                 if (isFolder) toggle(node.path)
               }}
             >
-              {isFolder ? (expanded ? "▾" : "▸") : ""}
+              {isFolder ? <props.ui.Icon name={expanded ? "chevron-down" : "chevron-right"} size="small" /> : null}
             </button>
             <span class="rb-tree-icon">
               <props.ui.Icon name={isFolder ? "folder" : "file-document"} size="small" />
@@ -381,23 +501,29 @@ function PathFiles(props: {
             <span class="rb-tree-name" title={node.path}>
               {node.name}
             </span>
+            <Show when={isFolder}>
+              <ViewedCheck
+                state={folderState}
+                label={folderState === "checked" ? "Mark folder unviewed" : "Mark folder viewed"}
+                onToggle={() =>
+                  props.onSetViewed(
+                    folderFiles.map((item) => item.path),
+                    folderState !== "checked",
+                  )
+                }
+              />
+            </Show>
             <Show when={file}>
               <span class={`rb-status rb-status-${file!.status}`}>{statusLabel(file!.status)}</span>
               <span class="rb-flat-stats">
                 <span class="rb-add">+{file!.additions}</span>
                 <span class="rb-del">-{file!.deletions}</span>
               </span>
-              <button
-                type="button"
-                class={`rb-viewed-dot ${viewed ? "is-viewed" : ""}`}
-                title={viewed ? "Mark unviewed" : "Mark viewed"}
-                onClick={(event) => {
-                  event.stopPropagation()
-                  props.onToggleViewed(file!.path)
-                }}
-              >
-                {viewed ? "✓" : ""}
-              </button>
+              <ViewedCheck
+                state={viewed ? "checked" : "unchecked"}
+                label={viewed ? "Mark unviewed" : "Mark viewed"}
+                onToggle={() => props.onToggleViewed(file!.path)}
+              />
             </Show>
           </div>
         )
