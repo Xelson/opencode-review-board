@@ -521,3 +521,115 @@ body {
   gap: 5px;
   min-width: 0;
 }
+
+/* Custom tree and flat list */
+.rb-tree-sections {
+  overflow: hidden;
+}
+
+.rb-virtual {
+  height: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-gutter: stable;
+}
+
+.rb-tree-search-wrap {
+  padding: 4px 8px 6px;
+  border-bottom: 1px solid var(--rb-border-muted);
+}
+
+.rb-tree-search {
+  width: 100%;
+  height: 26px;
+  border: 1px solid var(--rb-border);
+  border-radius: 5px;
+  background-color: var(--rb-bg);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%239a9a9a' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: 8px center;
+  background-size: 13px 13px;
+  color: var(--rb-fg);
+  font: 11px var(--rb-font);
+  padding: 0 8px 0 28px;
+  outline: none;
+}
+
+.rb-tree-search:focus {
+  border-color: var(--rb-accent);
+}
+
+.rb-tree-section-row {
+  height: 100%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+  background: var(--rb-bg-deep);
+  border-bottom: 1px solid var(--rb-border-muted);
+  color: var(--rb-muted);
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.rb-tree-section-row .rb-tree-section-count {
+  margin-left: auto;
+  font-family: var(--rb-mono);
+  font-weight: 400;
+  color: var(--rb-faint);
+}
+
+.rb-tree-row {
+  height: 100%;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding-right: 8px;
+  color: var(--rb-fg);
+  font-size: 11px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.rb-tree-row:hover {
+  background: var(--rb-layer);
+}
+
+.rb-tree-selected {
+  background: var(--rb-layer-strong);
+  box-shadow: inset 2px 0 0 var(--rb-accent);
+}
+
+.rb-tree-chevron {
+  width: 12px;
+  height: 100%;
+  flex: none;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--rb-faint);
+  font: 10px var(--rb-mono);
+  cursor: pointer;
+}
+
+.rb-tree-icon {
+  width: 15px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--rb-muted);
+}
+
+.rb-tree-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--rb-mono);
+}
+
+.rb-flat-row {
+  height: 100%;
+}
