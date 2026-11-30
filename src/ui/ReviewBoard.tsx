@@ -44,6 +44,24 @@ export interface ReviewBoardProps {
   onClose?(): void
 }
 
+const SIDEBAR_WIDTH_KEY = "review-board:sidebar-width"
+const SIDEBAR_MIN = 180
+const SIDEBAR_MAX = 520
+
+function readSidebarWidth() {
+  try {
+    const value = Number(localStorage.getItem(SIDEBAR_WIDTH_KEY))
+    if (Number.isFinite(value) && value > 0) return Math.max(SIDEBAR_MIN, Math.min(SIDEBAR_MAX, value))
+  } catch {}
+  return 300
+}
+
+function saveSidebarWidth(width: number) {
+  try {
+    localStorage.setItem(SIDEBAR_WIDTH_KEY, String(width))
+  } catch {}
+}
+
 export function ReviewBoard(props: ReviewBoardProps) {
   const UI = {
     get Button() {
@@ -68,7 +86,7 @@ export function ReviewBoard(props: ReviewBoardProps) {
   const [draft, setDraft] = createSignal<CommentDraft>()
   const [draftText, setDraftText] = createSignal("")
   const [showSettings, setShowSettings] = createSignal(false)
-  const [sidebarWidth, setSidebarWidth] = createSignal(300)
+  const [sidebarWidth, setSidebarWidth] = createSignal(readSidebarWidth())
   const [sidebarOpen, setSidebarOpen] = createSignal(true)
   const [collapsed, setCollapsed] = createSignal<Record<string, boolean>>({})
 
@@ -131,15 +149,29 @@ export function ReviewBoard(props: ReviewBoardProps) {
     event.preventDefault()
     const startX = event.clientX
     const startWidth = sidebarWidth()
-    const move = (moveEvent: PointerEvent) => {
-      setSidebarWidth(Math.max(180, Math.min(520, startWidth + moveEvent.clientX - startX)))
+    let saveTimer: number | undefined
+    const persist = () => {
+      if (saveTimer !== undefined) return
+      saveTimer = window.setTimeout(() => {
+        saveTimer = undefined
+        saveSidebarWidth(sidebarWidth())
+      }, 200)
     }
-    const up = () => {
+    const move = (moveEvent: PointerEvent) => {
+      setSidebarWidth(Math.max(SIDEBAR_MIN, Math.min(SIDEBAR_MAX, startWidth + moveEvent.clientX - startX)))
+      persist()
+    }
+    const stop = () => {
+      if (saveTimer !== undefined) clearTimeout(saveTimer)
+      saveTimer = undefined
+      saveSidebarWidth(sidebarWidth())
       window.removeEventListener("pointermove", move)
-      window.removeEventListener("pointerup", up)
+      window.removeEventListener("pointerup", stop)
+      window.removeEventListener("pointercancel", stop)
     }
     window.addEventListener("pointermove", move)
-    window.addEventListener("pointerup", up)
+    window.addEventListener("pointerup", stop)
+    window.addEventListener("pointercancel", stop)
   }
 
   return (
