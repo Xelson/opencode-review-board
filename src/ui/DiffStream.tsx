@@ -72,6 +72,7 @@ const DIFF_CSS = `
   gap: 6px;
   min-width: 0;
   min-height: 28px;
+  padding-right: 10px;
   line-height: 1.2;
   font-family: var(--font-family-sans, ui-sans-serif, system-ui, sans-serif);
   font-size: 12px;
