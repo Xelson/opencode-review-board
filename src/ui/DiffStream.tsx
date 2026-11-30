@@ -38,7 +38,7 @@ const DIFF_CSS = `
   background: var(--rb-bg, var(--color-v2-background-bg-base, #0f0f10));
 }
 [data-separator="line-info"] {
-  --rb-skip-pattern: color-mix(in lab, var(--diffs-bg, #0f0f10) 92%, var(--diffs-fg, #e7e7ea) 8%);
+  --rb-skip-pattern: color-mix(in lab, var(--diffs-bg, #0f0f10) 96%, var(--diffs-fg, #e7e7ea) 4%);
   --rb-skip-image:
     linear-gradient(45deg, var(--rb-skip-pattern) 25%, transparent 25%, transparent 75%, var(--rb-skip-pattern) 75%),
     linear-gradient(45deg, var(--rb-skip-pattern) 25%, transparent 25%, transparent 75%, var(--rb-skip-pattern) 75%);
