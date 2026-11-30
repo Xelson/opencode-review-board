@@ -144,6 +144,18 @@ body {
 .rb-tree-toolbar-title {
   font-weight: 600;
   flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.rb-tree-toolbar-count {
+  color: var(--rb-muted);
+  font-family: var(--rb-mono);
+  font-size: 10px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
 }
 
 .rb-tree-toolbar-actions { display: flex; gap: 4px; }

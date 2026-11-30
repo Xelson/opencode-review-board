@@ -117,7 +117,14 @@ export function TreePanel(props: TreePanelProps) {
   return (
     <div class="rb-tree-panel">
       <div class="rb-tree-toolbar">
-        <div class="rb-tree-toolbar-title">Files</div>
+        <div class="rb-tree-toolbar-title">
+          <span>Files</span>
+          <Show when={query().trim()}>
+            <span class="rb-tree-toolbar-count">
+              {filtered().length} / {props.files.length}
+            </span>
+          </Show>
+        </div>
         <div class="rb-tree-toolbar-actions">
           <Show when={props.groupViewed && !query().trim()}>
             <UI.Tooltip value={collapsed().viewed ? "Show viewed files" : "Hide viewed files"}>
