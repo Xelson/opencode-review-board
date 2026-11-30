@@ -65,7 +65,8 @@ const DIFF_CSS = `
   box-shadow: inset 2px 0 0 var(--rb-accent, #8ab4f8);
 }
 .rb-file-header {
-  background: var(--rb-bg, var(--color-v2-background-bg-base, #0f0f10));
+  background: var(--rb-layer, var(--color-v2-background-bg-layer-02, #18181a));
+  border-bottom: 1px solid var(--rb-border-muted, var(--color-v2-border-border-muted, #26262a));
   display: flex;
   align-items: center;
   gap: 6px;
