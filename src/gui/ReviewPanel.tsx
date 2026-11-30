@@ -47,6 +47,7 @@ export function ReviewPanel(props: ReviewPanelProps) {
   let unsubscribe: (() => void) | undefined
 
   const reviewID = () => snapshot()?.id
+  const scrollKey = () => (reviewID() ? `${reviewID()}${props.fullscreen ? ":fullscreen" : ""}` : undefined)
 
   const formatError = (cause: unknown) => {
     if (cause instanceof Error) return cause.message
@@ -296,7 +297,8 @@ export function ReviewPanel(props: ReviewPanelProps) {
       selected={selected()}
       loading={loading()}
       error={error()}
-      storageKey={reviewID()}
+      storageKey={scrollKey()}
+      stateKey={reviewID()}
       theme={props.ctx.appearance.mode()}
       ui={props.ctx.ui as unknown as ReviewUi}
       onRefresh={() => void load()}

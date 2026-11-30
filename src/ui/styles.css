@@ -121,6 +121,7 @@ body {
   overflow-x: hidden;
   scrollbar-gutter: stable;
   contain: layout paint;
+  overflow-anchor: none;
 }
 
 .rb-tree-panel {
@@ -195,7 +196,13 @@ body {
 
 .rb-tree-section-button:disabled { cursor: default; }
 
-.rb-tree-section-caret { width: 10px; color: var(--rb-faint); }
+.rb-tree-section-caret {
+  width: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--rb-faint);
+}
 .rb-tree-section-count { margin-left: auto; font-family: var(--rb-mono); font-weight: 400; color: var(--rb-faint); }
 
 .rb-tree-host { min-height: 120px; }
@@ -532,11 +539,44 @@ body {
   overflow-y: auto;
   overflow-x: hidden;
   scrollbar-gutter: stable;
+  overflow-anchor: none;
 }
 
 .rb-tree-search-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
   padding: 4px 8px 6px;
   border-bottom: 1px solid var(--rb-border-muted);
+}
+
+.rb-tree-progress {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 1px;
+}
+
+.rb-tree-progress-track {
+  flex: 1;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--rb-border-muted);
+  overflow: hidden;
+}
+
+.rb-tree-progress-fill {
+  height: 100%;
+  border-radius: inherit;
+  background: var(--rb-accent-bg);
+  transition: width .18s ease;
+}
+
+.rb-tree-progress-label {
+  flex: none;
+  color: var(--rb-muted);
+  font: 10px/1 var(--rb-mono);
+  font-variant-numeric: tabular-nums;
 }
 
 .rb-tree-search {
@@ -560,6 +600,7 @@ body {
 }
 
 .rb-tree-section-row {
+  width: 100%;
   height: 100%;
   display: flex;
   align-items: center;
@@ -570,6 +611,16 @@ body {
   color: var(--rb-muted);
   font-size: 10px;
   font-weight: 600;
+  text-align: left;
+  border-left: 0;
+  border-right: 0;
+  border-top: 0;
+  cursor: pointer;
+}
+
+.rb-tree-section-row:hover {
+  background: var(--rb-layer);
+  color: var(--rb-fg);
 }
 
 .rb-tree-section-row .rb-tree-section-count {
@@ -635,9 +686,6 @@ body {
 }
 
 .rb-tree-section-row {
-  position: sticky;
-  top: 0;
-  z-index: 3;
   border: 0;
   text-align: left;
   font: inherit;
@@ -646,10 +694,22 @@ body {
 
 .rb-tree-chevron {
   width: 18px;
+  height: 18px;
+  flex: none;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
   color: var(--rb-faint);
+  cursor: pointer;
+}
+
+.rb-tree-chevron:hover {
+  background: var(--rb-layer);
+  color: var(--rb-fg);
 }
 
 .rb-viewed-check {
@@ -693,6 +753,15 @@ body {
   padding: 18px;
   background: var(--rb-bg);
   pointer-events: auto;
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+
+/* OpenCode's titlebar and its drag strips are native drag regions. They keep subtracting from
+   pointer hit-testing even when this overlay is painted above them, so opt every part out. */
+.rb-fullscreen * {
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
 }
 
 .rb-fullscreen > .rb-root {

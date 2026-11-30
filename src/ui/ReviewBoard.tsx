@@ -23,6 +23,7 @@ export interface ReviewBoardProps {
   loading: boolean
   error?: string
   storageKey?: string
+  stateKey?: string
   theme?: "light" | "dark" | "system"
   ui?: ReviewUi
   onRefresh(): void
@@ -224,6 +225,7 @@ export function ReviewBoard(props: ReviewBoardProps) {
             density={props.settings.treeDensity}
             groupViewed={props.settings.groupViewed}
             storageKey={props.storageKey}
+            stateKey={props.stateKey}
             theme={props.theme}
             ui={props.ui ?? fallbackUi}
             onSelect={props.onSelect}

@@ -62,7 +62,7 @@ export function orderReviewFiles(
 ) {
   const isViewed = (file: ParsedReviewFile) => viewed[file.path] === file.viewedKey
   const groups = groupViewed
-    ? [files.filter((file) => !isViewed(file)), files.filter(isViewed)]
+    ? [files.filter(isViewed), files.filter((file) => !isViewed(file))]
     : [files]
 
   if (view === "flat") return groups.flat()

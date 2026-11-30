@@ -10,6 +10,7 @@ interface TreePanelProps {
   density: TreeDensity
   groupViewed: boolean
   storageKey?: string
+  stateKey?: string
   theme?: "light" | "dark" | "system"
   ui?: ReviewUi
   onSelect(path: string): void
@@ -43,7 +44,36 @@ export function TreePanel(props: TreePanelProps) {
       return (props.ui ?? fallbackUi).Tooltip
     },
   }
-  const [collapsed, setCollapsed] = createSignal<Record<string, boolean>>({})
+  const collapseKey = () => {
+    const key = props.stateKey ?? props.storageKey
+    return key ? `review-board:groups:${key}` : undefined
+  }
+  const readCollapsed = (key: string | undefined) => {
+    if (!key) return {}
+    try {
+      return JSON.parse(localStorage.getItem(key) ?? "{}") as Record<string, boolean>
+    } catch {
+      return {}
+    }
+  }
+  const [collapsed, setCollapsed] = createSignal<Record<string, boolean>>(readCollapsed(collapseKey()))
+  let loadedCollapseKey: string | undefined
+
+  createEffect(() => {
+    const key = collapseKey()
+    if (!key || key === loadedCollapseKey) return
+    loadedCollapseKey = key
+    setCollapsed(readCollapsed(key))
+  })
+
+  createEffect(() => {
+    const key = collapseKey()
+    if (!key || key !== loadedCollapseKey) return
+    try {
+      localStorage.setItem(key, JSON.stringify(collapsed()))
+    } catch {}
+  })
+
   const [query, setQuery] = createSignal("")
 
   const filtered = createMemo(() => {
@@ -60,21 +90,27 @@ export function TreePanel(props: TreePanelProps) {
     const done = files.filter(isViewed)
     return [
       {
-        key: "open",
-        title: "Not viewed",
-        count: open.length,
-        collapsed: collapsed().open,
-        files: collapsed().open ? [] : open,
-      },
-      {
         key: "viewed",
         title: "Viewed",
         count: done.length,
         collapsed: collapsed().viewed,
         files: collapsed().viewed ? [] : done,
       },
+      {
+        key: "open",
+        title: "Not viewed",
+        count: open.length,
+        collapsed: collapsed().open,
+        files: collapsed().open ? [] : open,
+      },
     ]
   })
+
+  const viewedCount = createMemo(
+    () => props.files.filter((file) => props.viewed[file.path] === file.viewedKey).length,
+  )
+  const viewedPercent = () =>
+    props.files.length ? Math.round((viewedCount() / props.files.length) * 100) : 0
 
   const toggleGroup = (key: string) => setCollapsed((current) => ({ ...current, [key]: !current[key] }))
 
@@ -121,6 +157,22 @@ export function TreePanel(props: TreePanelProps) {
           aria-label="Filter files"
           onInput={(event) => setQuery(event.currentTarget.value)}
         />
+        <div
+          class="rb-tree-progress"
+          role="progressbar"
+          aria-label="Files viewed"
+          aria-valuemin={0}
+          aria-valuemax={Math.max(1, props.files.length)}
+          aria-valuenow={viewedCount()}
+          title={`${viewedCount()} of ${props.files.length} files viewed`}
+        >
+          <div class="rb-tree-progress-track">
+            <div class="rb-tree-progress-fill" style={{ width: `${viewedPercent()}%` }} />
+          </div>
+          <span class="rb-tree-progress-label">
+            {viewedCount()} / {props.files.length}
+          </span>
+        </div>
       </div>
 
       <div class="rb-tree-sections">
@@ -149,7 +201,7 @@ export function TreePanel(props: TreePanelProps) {
             onToggleViewed={props.onToggleViewed}
             onSetViewed={props.onSetViewed}
             onToggleGroup={toggleGroup}
-            allFiles={props.files}
+            allFiles={filtered()}
             storageKey={props.storageKey}
           />
         </Show>
@@ -174,38 +226,59 @@ function VirtualList(props: VirtualProps) {
   const storage = () => (props.storageKey ? `review-board:tree:${props.storageKey}` : undefined)
   const savedScroll = () => Number(storage() ? sessionStorage.getItem(storage()!) : 0)
   let restored = false
+  let scrolledByUser = false
+  let saveTimer: number | undefined
+  let frame = 0
 
-  createEffect(() => {
-    if (restored || props.count === 0) return
+  const applySaved = () => {
+    if (restored || scrolledByUser || !scroll) return
     const saved = savedScroll()
     if (!saved) return
     restored = true
-    requestAnimationFrame(() => {
-      if (scroll) scroll.scrollTop = saved
-    })
+    scroll.scrollTop = saved
+  }
+
+  createEffect(() => {
+    if (props.count === 0) return
+    requestAnimationFrame(applySaved)
   })
 
   onMount(() => {
     const observer = new ResizeObserver(() => setViewport(scroll.clientHeight))
     observer.observe(scroll)
     setViewport(scroll.clientHeight)
-    const saved = savedScroll()
-    if (saved > 0) {
-      const apply = () => {
-        if (scroll) scroll.scrollTop = saved
-      }
-      requestAnimationFrame(() => requestAnimationFrame(apply))
-      setTimeout(apply, 120)
-      setTimeout(apply, 350)
-    }
+    requestAnimationFrame(applySaved)
+    setTimeout(applySaved, 120)
+    setTimeout(applySaved, 350)
     const save = () => {
       const key = storage()
       if (key) sessionStorage.setItem(key, String(scroll.scrollTop))
     }
-    scroll.addEventListener("scroll", save, { passive: true })
+    const scheduleSave = () => {
+      if (saveTimer !== undefined) return
+      saveTimer = window.setTimeout(() => {
+        saveTimer = undefined
+        save()
+      }, 150)
+    }
+    let latest = 0
+    const onScroll = () => {
+      latest = scroll.scrollTop
+      scrolledByUser = true
+      if (!frame) {
+        frame = requestAnimationFrame(() => {
+          frame = 0
+          setScrollTop(latest)
+        })
+      }
+      scheduleSave()
+    }
+    scroll.addEventListener("scroll", onScroll, { passive: true })
     onCleanup(() => {
+      if (frame) cancelAnimationFrame(frame)
+      if (saveTimer !== undefined) clearTimeout(saveTimer)
       save()
-      scroll.removeEventListener("scroll", save)
+      scroll.removeEventListener("scroll", onScroll)
       observer.disconnect()
     })
   })
@@ -216,17 +289,64 @@ function VirtualList(props: VirtualProps) {
     return { start, end: Math.min(props.count, start + count) }
   })
 
+  // Section headers live in the flow at their group offsets so position: sticky can pin them for the
+  // whole list. Virtualized rows are absolute, so scrolling past a header no longer unmounts it.
+  const pinned = createMemo(() => {
+    if (!props.sticky) return []
+    const result: { index: number; gap: number }[] = []
+    let previous = 0
+    for (let index = 0; index < props.count; index++) {
+      if (!props.sticky(index)) continue
+      result.push({ index, gap: index - previous })
+      previous = index + 1
+    }
+    return result
+  })
+
+  const visible = createMemo(() => {
+    const result: number[] = []
+    for (let index = range().start; index < range().end; index++) {
+      if (!props.sticky?.(index)) result.push(index)
+    }
+    return result
+  })
+
   return (
-    <div class="rb-virtual" ref={scroll} onScroll={(event) => setScrollTop(event.currentTarget.scrollTop)}>
-      <div style={{ height: `${range().start * props.rowHeight}px` }} />
-      <For each={Array.from({ length: Math.max(0, range().end - range().start) }, (_, index) => range().start + index)}>
-        {(index) => (
-          <div style={props.sticky?.(index) ? { display: "contents" } : { height: `${props.rowHeight}px` }}>
-            {props.render(index)}
-          </div>
-        )}
-      </For>
-      <div style={{ height: `${Math.max(0, props.count - range().end) * props.rowHeight}px` }} />
+    <div class="rb-virtual" ref={scroll}>
+      <div style={{ position: "relative", height: `${props.count * props.rowHeight}px` }}>
+        <For each={pinned()}>
+          {(item) => (
+            <>
+              <div style={{ height: `${item.gap * props.rowHeight}px` }} />
+              <div
+                style={{
+                  position: "sticky",
+                  top: "0",
+                  "z-index": 2,
+                  height: `${props.rowHeight}px`,
+                }}
+              >
+                {props.render(item.index)}
+              </div>
+            </>
+          )}
+        </For>
+        <For each={visible()}>
+          {(index) => (
+            <div
+              style={{
+                position: "absolute",
+                top: `${index * props.rowHeight}px`,
+                left: "0",
+                right: "0",
+                height: `${props.rowHeight}px`,
+              }}
+            >
+              {props.render(index)}
+            </div>
+          )}
+        </For>
+      </div>
     </div>
   )
 }
@@ -244,6 +364,21 @@ function splitPath(path: string) {
   return { dir: path.slice(0, index + 1), name: path.slice(index + 1) }
 }
 
+function Chevron(props: { expanded?: boolean }) {
+  return (
+    <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
+      <path
+        d={props.expanded ? "M4 6.25 8 10.25l4-4" : "M6.25 4 10.25 8l-4 4"}
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.6"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+      />
+    </svg>
+  )
+}
+
 function SectionRow(props: {
   title: string
   count: number
@@ -253,7 +388,9 @@ function SectionRow(props: {
 }) {
   return (
     <button type="button" class="rb-tree-section-row" style={{ height: `${props.height}px` }} onClick={props.onToggle}>
-      <span class="rb-tree-section-caret">{props.collapsed ? "▸" : "▾"}</span>
+      <span class="rb-tree-section-caret">
+        <Chevron expanded={!props.collapsed} />
+      </span>
       <span>{props.title}</span>
       <span class="rb-tree-section-count">{props.count}</span>
     </button>
@@ -493,7 +630,7 @@ function PathFiles(props: {
                 if (isFolder) toggle(node.path)
               }}
             >
-              {isFolder ? <props.ui.Icon name={expanded ? "chevron-down" : "chevron-right"} size="small" /> : null}
+              {isFolder ? <Chevron expanded={expanded} /> : null}
             </button>
             <span class="rb-tree-icon">
               <props.ui.Icon name={isFolder ? "folder" : "file-document"} size="small" />

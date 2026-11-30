@@ -38,15 +38,26 @@ const DIFF_CSS = `
   background: var(--rb-bg, var(--color-v2-background-bg-base, #0f0f10));
 }
 [data-separator="line-info"] {
+  --rb-skip-pattern: color-mix(in lab, var(--diffs-bg, #0f0f10) 92%, var(--diffs-fg, #e7e7ea) 8%);
+  --rb-skip-image:
+    linear-gradient(45deg, var(--rb-skip-pattern) 25%, transparent 25%, transparent 75%, var(--rb-skip-pattern) 75%),
+    linear-gradient(45deg, var(--rb-skip-pattern) 25%, transparent 25%, transparent 75%, var(--rb-skip-pattern) 75%);
   height: 24px;
   margin-block: 2px;
-  opacity: .68;
+  background-color: var(--diffs-bg, var(--rb-bg, #0f0f10));
 }
 [data-separator="line-info"] [data-separator-wrapper] {
-  background: var(--rb-bg, var(--color-v2-background-bg-base, #0f0f10));
+  background-color: var(--diffs-bg, var(--rb-bg, #0f0f10));
+  background-image: var(--rb-skip-image);
+  background-size: 8px 8px;
+  background-position: 0 0, 4px 4px;
 }
 [data-separator="line-info"] [data-separator-content] {
+  flex: 1;
+  justify-content: center;
+  background: transparent;
   color: var(--rb-muted, #9a9a9a);
+  border-radius: 0;
   font-size: 11px;
   font-weight: 400;
 }
@@ -57,7 +68,7 @@ const DIFF_CSS = `
   background: var(--rb-bg, var(--color-v2-background-bg-base, #0f0f10));
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   min-width: 0;
   min-height: 28px;
   line-height: 1.2;
@@ -69,14 +80,30 @@ const DIFF_CSS = `
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 28px;
+  width: 18px;
+  height: 18px;
   border: 0;
+  border-radius: 4px;
   background: transparent;
   color: var(--rb-muted, var(--color-v2-text-text-muted, #9a9a9a));
   cursor: pointer;
   padding: 0;
   flex: none;
+  transition: background-color .12s ease, color .12s ease;
+}
+.rb-file-header .rb-collapse + .rb-viewed {
+  margin-left: -2px;
+}
+.rb-file-header .rb-collapse:hover {
+  background: var(--rb-layer, var(--color-v2-background-bg-layer-02, #1b1b1b));
+  color: var(--rb-fg, var(--color-v2-text-text-base, #e6e6e6));
+}
+.rb-file-header .rb-collapse:active {
+  background: var(--rb-layer-strong, var(--color-v2-background-bg-layer-03, #242428));
+}
+.rb-file-header .rb-collapse:focus-visible {
+  outline: 2px solid var(--rb-accent, var(--color-v2-text-text-accent, #8ab4f8));
+  outline-offset: -2px;
 }
 .rb-file-header .rb-viewed {
   display: inline-flex;
@@ -280,6 +307,10 @@ export function DiffStream(props: DiffStreamProps) {
     themeType: (props.theme ?? "system") as "light" | "dark" | "system",
     stickyHeaders: true,
     overflow: props.wrap ? ("wrap" as const) : ("scroll" as const),
+    itemMetrics: {
+      diffHeaderHeight: 28,
+      hunkSeparatorHeight: 28,
+    },
     enableLineSelection: true,
     lineHoverHighlight: "line" as const,
     tokenizeMaxLength: 16_000,
@@ -355,13 +386,16 @@ export function DiffStream(props: DiffStreamProps) {
 
   const scrollStorageKey = () => (props.storageKey ? `review-board:diff:${props.storageKey}` : undefined)
 
+  let interacted = false
+  let saveTimer: number | undefined
+
   const restoreScroll = () => {
     const key = scrollStorageKey()
     if (!key) return false
     const saved = Number(sessionStorage.getItem(key))
     if (saved > 0) {
       const apply = () => {
-        if (host) host.scrollTop = saved
+        if (!interacted && host) host.scrollTop = saved
       }
       requestAnimationFrame(() => requestAnimationFrame(apply))
       setTimeout(apply, 120)
@@ -375,10 +409,22 @@ export function DiffStream(props: DiffStreamProps) {
     const key = scrollStorageKey()
     if (!key) return
     const save = () => sessionStorage.setItem(key, String(host.scrollTop))
-    host.addEventListener("scroll", save, { passive: true })
+    const scheduleSave = () => {
+      if (saveTimer !== undefined) return
+      saveTimer = window.setTimeout(() => {
+        saveTimer = undefined
+        save()
+      }, 150)
+    }
+    const onScroll = () => {
+      interacted = true
+      scheduleSave()
+    }
+    host.addEventListener("scroll", onScroll, { passive: true })
     onCleanup(() => {
+      if (saveTimer !== undefined) clearTimeout(saveTimer)
       save()
-      host.removeEventListener("scroll", save)
+      host.removeEventListener("scroll", onScroll)
     })
   })
 
@@ -406,8 +452,8 @@ function renderHeader(
   collapse.className = "rb-collapse"
   collapse.title = collapsed ? "Expand file" : "Collapse file"
   collapse.innerHTML = collapsed
-    ? '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>'
-    : '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M3.5 6 8 10.5 12.5 6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>' 
+    ? '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+    : '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M3.5 6 8 10.5 12.5 6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>' 
   collapse.addEventListener("click", (event) => {
     event.stopPropagation()
     onToggleCollapsed()

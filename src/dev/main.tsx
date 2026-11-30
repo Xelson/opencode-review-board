@@ -218,6 +218,7 @@ function App() {
           loading={loading()}
           error={error()}
           storageKey={snapshot()?.id}
+          stateKey={snapshot()?.id}
           theme={theme()}
           onRefresh={() => void load()}
           onModeChange={changeMode}
