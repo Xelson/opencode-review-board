@@ -1,57 +1,90 @@
-# Review Board for OpenCode
+<div align="center">
 
-A virtualized review board for OpenCode Desktop. It renders a whole branch (or
-working tree) as one vertical diff stream, with a file tree, viewed state and
-line conversations that agents can read and answer.
+# Review Board
 
-## What it does
+**A review-first diff viewer for OpenCode Desktop.**
 
-- One virtualized diff stream for any number of changed files.
-- Vertical (unified) diffs only.
-- `Viewed` per file, keyed by the new-side content id. A changed file becomes
-  unviewed automatically.
-- Marking a file viewed collapses it. Every file header also has its own
-  collapse control.
-- Line comments, replies and resolved/stale state. Comments are persisted in
-  the OpenCode plugin store.
-- Agents see open comments through the `review.pending` tool and a session
-  context hook. Agents can add comments and reply. `review.resolve` asks the
-  user for explicit permission before it closes a thread.
-- File tree with compact density, `viewed` grouping and a flat VS Code-like
-  mode.
-- Diff mode: working tree or branch changes.
-- Light/dark follows the app theme.
+<img src="docs/images/hero.png" alt="Review Board shown in light and dark themes, split by a diagonal line" width="900" />
 
-## Development outside OpenCode
+<sub>One virtualized stream · viewed state · line conversations · light and dark</sub>
 
-The UI is a standalone Solid app. The dev server also serves a small git-backed
-API, so the same components can be tested in a normal browser without launching
-OpenCode.
+</div>
+
+---
+
+Review Board turns a whole branch into a single reviewable stream. It is built for the
+kind of merge request where the file list is long, the diffs are bigger than the screen,
+and the review happens over several sessions.
+
+It runs as an OpenCode Desktop plugin: the server side reads Git, stores review state and
+exposes agent tools; the UI is a Solid panel that follows the app theme and keyboard model.
+
+## Features
+
+### Reviewed state that keeps up
+
+Mark a file as viewed and it moves into the **Viewed** group at the top, then collapses so
+the rest of the stream moves up. A progress bar shows how much of the branch is left. The
+viewed key is the new-side blob id, so a file that changes again becomes unviewed on the
+next load instead of silently staying “done”.
+
+<p align="center">
+  <img src="docs/images/reviewed.png" alt="Viewed files grouped at the top of the file tree with a progress bar" width="820" />
+</p>
+
+### Filter, then act on what you see
+
+The filter searches file paths and shows the match count next to **Files**. Folder
+checkboxes are scoped to the active filter: with `test` typed in, marking a folder viewed
+only marks the matching files inside it, never the hidden ones.
+
+<p align="center">
+  <img src="docs/images/filter.png" alt="File filter with a 3 of 8 match count and filter-aware folder checkboxes" width="820" />
+</p>
+
+### Conversations tied to lines
+
+Comments live on the diff line, not in a separate review tab. Threads support replies,
+markdown and fenced code blocks, and distinguish you from the agent. Resolving is a normal
+user action; an agent can only resolve a thread after an explicit permission prompt.
+
+<p align="center">
+  <img src="docs/images/comments.png" alt="Inline comment thread with a user message, an agent reply and a fenced code block" width="820" />
+</p>
+
+### Built for big diffs
+
+The diff stream is one virtualized `CodeView`; only the visible file sections are mounted.
+File headers and collapsed items are measured with the same metrics as the custom UI, so
+viewed files do not leave phantom gaps in the scroll height. Large stretches of unchanged
+lines collapse into a technical hatch pattern with a centered line count.
+
+<p align="center">
+  <img src="docs/images/unchanged.png" alt="Collapsed unchanged lines drawn as a diagonal pixel grid with a centered line count" width="820" />
+</p>
+
+### Fullscreen, themes, and a compact tree
+
+The board can open as a fullscreen dialog with its own scroll position, so the panel and
+the fullscreen view do not fight over where you were. Tree density, flat mode, viewed
+grouping and line wrapping are in the settings popover; light and dark follow the host app.
+
+<p align="center">
+  <img src="docs/images/settings.png" alt="Review settings popover with tree, density, grouping and wrapping options" width="820" />
+</p>
+
+## Install
+
+Requires OpenCode Desktop 2.4 or newer.
 
 ```bash
+git clone https://github.com/Xelson/opencode-review-board.git
+cd opencode-review-board
 npm install
-npm run dev
-```
-
-Set a repository in `.env.local`:
-
-```dotenv
-REVIEW_REPO=/absolute/path/to/repo
-VITE_REVIEW_REPO=/absolute/path/to/repo
-```
-
-Then open <http://127.0.0.1:5178>. Use `?repo=/path/to/repo` to point a single
-tab at another checkout. The dev bar has a light/dark toggle for theme checks.
-
-## OpenCode plugin
-
-Build the GUI bundle:
-
-```bash
 npm run build:gui
 ```
 
-Add the local directory to the global `~/.config/opencode/opencode.jsonc`:
+Add the checkout to your global `~/.config/opencode/opencode.jsonc`:
 
 ```jsonc
 {
@@ -60,50 +93,67 @@ Add the local directory to the global `~/.config/opencode/opencode.jsonc`:
 }
 ```
 
-The server entry is `src/server/index.ts`; the GUI entry is the built
-`dist/gui-experimental.cjs`.
+Then open **Review board** from the session panel menu or run **Open review board** from
+the command palette. The panel follows the current session's repository.
 
-## Layout
+## Agent tools
+
+The plugin registers a `review` tool namespace. Agents use it to read the review before
+touching reviewed code and to answer comments in place.
+
+| Tool | Purpose |
+| --- | --- |
+| `review.pending` | List open review threads for the current repository. |
+| `review.comment` | Add a line comment so the user sees it in the board. |
+| `review.reply` | Reply to an existing thread as the agent. |
+| `review.resolve` | Resolve a thread. Requires an explicit user permission prompt. |
+
+Open threads are also injected into the session context, so an agent sees unresolved
+review feedback without having to call a tool first.
+
+## Diff modes
+
+- **Working tree** — `git diff HEAD` plus untracked text files up to 2 MB.
+- **Branch changes** — `git diff $(git merge-base origin/HEAD HEAD)...HEAD`.
+
+Branch mode uses `origin/HEAD` as the base. If a merge request targets another branch,
+the file count can differ from GitLab's, because GitLab compares against that branch's
+merge base. A per-review base selector is not exposed yet.
+
+## Development
+
+The same UI runs as a standalone Solid app with a small Git-backed API, so it can be
+developed and tested without launching OpenCode:
+
+```bash
+npm install
+npm run dev
+```
+
+Open <http://127.0.0.1:5178>. Pass `?repo=/absolute/path/to/repo&mode=branch` to review
+another checkout. The dev bar has a light/dark toggle for theme checks.
+
+```bash
+npm run typecheck   # TypeScript
+npm run build:gui   # dist/gui-experimental.cjs (single CJS bundle)
+```
+
+The GUI bundle is large (~23 MB) because the syntax-highlighting worker and its grammars
+are inlined, keeping the plugin a single file.
 
 ```text
 src/
-  core/        shared types, patch parsing, viewed/diff helpers
-  server/      OpenCode server plugin: git data, storage, RPC, agent tools
-  gui/         OpenCode GUI panel and settings page
-  ui/          Solid UI: review board, tree, diff stream, thread renderer
-  dev/         standalone Vite app and git API
-  rpc.ts       typed RPC contract shared by server and GUI
+  core/     shared types, patch parsing, viewed/diff helpers, tree order
+  server/   OpenCode server plugin: git data, storage, RPC, agent tools
+  gui/      OpenCode GUI panel, fullscreen dialog and settings page
+  ui/       Solid review board, tree, diff stream, thread renderer
+  dev/      standalone Vite app, Git API and demo UI
+  rpc.ts    typed RPC contract shared by server and GUI
 ```
 
-## Verification
+## Limitations
 
-Checked against a real branch with 606 changed files, 59,891 insertions and
-4,843 deletions:
-
-- The whole branch loads as one stream; only the visible file sections mount.
-- Wheel scrolling: 80 sampled frames at ~120 px each, p95 ≈ 18.8 ms, max
-  ≈ 33 ms with the inline worker pool.
-- A direct jump to an arbitrary far offset can still take ~1 s while
-  `CodeView` rebuilds its virtual window. Normal wheel scrolling is smooth.
-- Light theme was checked with the tree and diff both switching; the tree uses
-  its own shadow DOM, so its theme variables are applied explicitly.
-- Line-number click opens the comment composer. The old gutter “+” control was
-  removed because it could overlap the line number.
-
-## Known limitations
-
-- Diff modes are `working tree` and `branch`. A per-turn mode needs an
-  additional OpenCode session API integration.
-- The GUI bundle is ~23 MB because the worker includes the syntax grammars and
-  is inlined to keep the plugin a single CJS file.
-- Comments are stored by the plugin, not synced to GitLab. GitLab discussion
-  sync is a separate integration.
-
-## Notes
-
-- The diff itself uses `@pierre/diffs` `CodeView`; syntax highlighting runs in
-  an inline worker so the main thread stays responsive.
-- Large or generated diffs (lock files, patches over ~24k characters) render
-  as plain text to avoid expensive highlighting.
-- The plugin bundle is one self-contained CJS file; rebuild it after UI
-  changes: `npm run build:gui`.
+- Comments live in the plugin store; GitLab discussion sync is a separate integration.
+- Branch mode uses `origin/HEAD`; custom merge request bases are not configurable yet.
+- The fullscreen and panel scroll positions are stored per session in `sessionStorage`.
+- The diff is unified only; split view is not implemented.

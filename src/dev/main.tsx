@@ -2,6 +2,7 @@ import { createEffect, createSignal, onMount, Show } from "solid-js"
 import { render } from "solid-js/web"
 import type { CommentDraft } from "../ui/DiffStream"
 import { ReviewBoard } from "../ui/ReviewBoard"
+import { demoUi } from "./demo-ui"
 import { parseReviewFiles } from "../core/parse"
 import {
   DEFAULT_SETTINGS,
@@ -43,6 +44,7 @@ function App() {
   const [files, setFiles] = createSignal<ParsedReviewFile[]>([])
   const [threads, setThreads] = createSignal<ReviewThread[]>([])
   const [viewed, setViewed] = createSignal<ReviewViewed>({})
+  const [hydrated, setHydrated] = createSignal(false)
   const [settings, setSettings] = createSignal<ReviewSettings>(readJSON(settingsKey, DEFAULT_SETTINGS))
   const [mode, setMode] = createSignal<DiffMode>((localStorage.getItem(modeKey) as DiffMode) || "branch")
   const [selected, setSelected] = createSignal<string>()
@@ -56,6 +58,7 @@ function App() {
 
   const load = async () => {
     setLoading(true)
+    setHydrated(false)
     setError(undefined)
     try {
       const query = new URLSearchParams({ mode: mode() })
@@ -71,6 +74,7 @@ function App() {
       const saved = readJSON<{ threads?: ReviewThread[]; viewed?: ReviewViewed }>(`review-board.data.${next.id}`, {})
       setThreads(saved.threads ?? [])
       setViewed(saved.viewed ?? {})
+      setHydrated(true)
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause))
     } finally {
@@ -96,6 +100,7 @@ function App() {
   createEffect(() => {
     threads()
     viewed()
+    if (!hydrated()) return
     save()
   })
 
@@ -220,6 +225,7 @@ function App() {
           storageKey={snapshot()?.id}
           stateKey={snapshot()?.id}
           theme={theme()}
+          ui={demoUi}
           onRefresh={() => void load()}
           onModeChange={changeMode}
           onSettingsChange={updateSettings}

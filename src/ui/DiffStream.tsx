@@ -123,8 +123,8 @@ const DIFF_CSS = `
   font-size: 11px;
 }
 .rb-file-header .rb-viewed[data-viewed="true"] {
-  background: var(--color-v2-background-bg-accent, #2563eb);
-  border-color: var(--color-v2-background-bg-accent, #2563eb);
+  background: var(--rb-accent-bg, var(--color-v2-background-bg-accent, #2563eb));
+  border-color: var(--rb-accent-bg, var(--color-v2-background-bg-accent, #2563eb));
   color: #fff;
 }
 .rb-file-header .rb-path {
@@ -172,7 +172,7 @@ const DIFF_CSS = `
   align-items: center;
   gap: 8px;
   padding: 6px 10px;
-  border-bottom: 1px solid var(--color-v2-border-border-muted, #2b2b2b);
+  border-bottom: 1px solid var(--rb-border-muted, var(--color-v2-border-border-muted, #2b2b2b));
   font-weight: 500;
 }
 .rb-thread-head .rb-thread-status { opacity: .7; font-weight: 400; }
@@ -181,7 +181,7 @@ const DIFF_CSS = `
   font: inherit;
   border: 0;
   background: transparent;
-  color: var(--color-v2-text-text-accent, #8ab4f8);
+  color: var(--rb-accent, var(--color-v2-text-text-accent, #8ab4f8));
   cursor: pointer;
   padding: 2px 4px;
 }
@@ -207,26 +207,26 @@ const DIFF_CSS = `
 .rb-markdown code { font-family: var(--font-family-mono, monospace); background: var(--rb-bg, #111); border: 1px solid var(--rb-border, #333); border-radius: 3px; padding: 0 3px; }
 .rb-markdown a { color: var(--rb-accent, #8ab4f8); }
 .rb-thread-messages { display: flex; flex-direction: column; }
-.rb-message { padding: 7px 10px; border-top: 1px solid var(--color-v2-border-border-muted, #262626); }
+.rb-message { padding: 7px 10px; border-top: 1px solid var(--rb-border-muted, var(--color-v2-border-border-muted, #262626)); }
 .rb-message:first-child { border-top: 0; }
 .rb-message-head { display: flex; gap: 6px; align-items: center; opacity: .8; font-size: 11px; margin-bottom: 3px; }
-.rb-message-author[data-agent="true"] { color: var(--color-v2-text-text-accent, #8ab4f8); opacity: 1; }
+.rb-message-author[data-agent="true"] { color: var(--rb-accent, var(--color-v2-text-text-accent, #8ab4f8)); opacity: 1; }
 .rb-message-text { white-space: pre-wrap; overflow-wrap: anywhere; }
-.rb-thread-reply { display: flex; gap: 6px; padding: 8px 10px; border-top: 1px solid var(--color-v2-border-border-muted, #262626); }
+.rb-thread-reply { display: flex; gap: 6px; padding: 8px 10px; border-top: 1px solid var(--rb-border-muted, var(--color-v2-border-border-muted, #262626)); }
 .rb-thread-reply textarea {
   min-height: 44px;
   flex: 1;
   resize: vertical;
   font: inherit;
   color: inherit;
-  background: var(--color-v2-background-bg-base, #111);
-  border: 1px solid var(--color-v2-border-border-base, #3a3a3a);
+  background: var(--rb-bg, var(--color-v2-background-bg-base, #111));
+  border: 1px solid var(--rb-border, var(--color-v2-border-border-base, #3a3a3a));
   border-radius: 4px;
   padding: 5px 7px;
 }
 .rb-thread-reply button {
   align-self: flex-end;
-  border: 1px solid var(--color-v2-border-border-base, #3a3a3a);
+  border: 1px solid var(--rb-border, var(--color-v2-border-border-base, #3a3a3a));
   border-radius: 4px;
   padding: 4px 8px;
 }

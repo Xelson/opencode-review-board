@@ -477,6 +477,42 @@ body {
   font-size: 11px;
 }
 
+.rb-select-shell {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.rb-select-value {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 7px;
+  border: 1px solid var(--rb-border);
+  border-radius: 4px;
+  background: var(--rb-layer);
+  color: var(--rb-fg);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.rb-select-value > svg {
+  color: var(--rb-muted);
+}
+
+.rb-select-native {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  padding: 0;
+  opacity: 0;
+  cursor: pointer;
+  appearance: none;
+  -webkit-appearance: none;
+}
+
 .rb-switch { display: inline-flex; align-items: center; gap: 6px; }
 .rb-switch input { accent-color: var(--rb-accent-bg); }
 
