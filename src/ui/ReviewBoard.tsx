@@ -193,7 +193,7 @@ export function ReviewBoard(props: ReviewBoardProps) {
             label="Diff mode"
             value={props.snapshot?.mode ?? "branch"}
             options={[
-              { value: "working", label: "Last turn" },
+              { value: "working", label: "Working tree" },
               { value: "branch", label: "Branch changes" },
             ]}
             onChange={(value) => props.onModeChange(value as DiffMode)}
