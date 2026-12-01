@@ -121,7 +121,7 @@ review feedback without having to call a tool first.
 
 ## Diff modes
 
-- **Working tree** — `git diff HEAD` plus untracked text files up to 2 MB.
+- **Last turn** — uncommitted changes: `git diff HEAD` plus untracked text files up to 2 MB.
 - **Branch changes** — `git diff $(git merge-base origin/HEAD HEAD)...HEAD`.
 
 Branch mode uses `origin/HEAD` as the base. If a merge request targets another branch,
