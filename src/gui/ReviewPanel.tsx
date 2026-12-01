@@ -1,4 +1,4 @@
-import { createEffect, createSignal, onCleanup, onMount } from "solid-js"
+import { createEffect, createSignal, onCleanup, onMount, untrack } from "solid-js"
 import type { Context } from "@opencode/plugin/gui"
 import type { MountedSession } from "@opencode/plugin/gui"
 import { ReviewBoard } from "../ui/ReviewBoard"
@@ -29,20 +29,75 @@ interface Loaded {
   settings: ReviewSettings
 }
 
+const CACHE_LIMIT = 8
+const loadedCache = new Map<string, Loaded>()
+
+function rememberLoaded(key: string, value: Loaded) {
+  loadedCache.delete(key)
+  loadedCache.set(key, value)
+  while (loadedCache.size > CACHE_LIMIT) {
+    const oldest = loadedCache.keys().next().value
+    if (oldest === undefined) break
+    loadedCache.delete(oldest)
+  }
+}
+
+function findLoaded(repos: string[], mode: DiffMode) {
+  for (const repo of repos) {
+    const value = loadedCache.get(`${repo}:${mode}`)
+    if (value) return value
+  }
+  return undefined
+}
+
 export function ReviewPanel(props: ReviewPanelProps) {
-  const [snapshot, setSnapshot] = createSignal<ReviewSnapshot>()
-  const [files, setFiles] = createSignal<ParsedReviewFile[]>([])
-  const [threads, setThreads] = createSignal<ReviewThread[]>([])
-  const [viewed, setViewed] = createSignal<ReviewViewed>({})
-  const [settings, setSettings] = createSignal<ReviewSettings>({
-    treeView: "tree",
-    treeDensity: "compact",
-    groupViewed: true,
-    wrap: false,
-  })
-  const [mode, setMode] = createSignal<DiffMode>("branch")
-  const [selected, setSelected] = createSignal<string>()
-  const [loading, setLoading] = createSignal(true)
+  const repoCandidates = () =>
+    [
+      props.session.directory,
+      props.session.listedProject?.worktree,
+      props.session.project?.worktree,
+    ].filter((value, index, all): value is string => !!value && all.indexOf(value) === index)
+
+  const repo = () => repoCandidates()[0] ?? props.session.directory
+  const modeStorageKey = () => `review-board:mode:${repo()}`
+  const readMode = (): DiffMode => {
+    try {
+      return sessionStorage.getItem(modeStorageKey()) === "working" ? "working" : "branch"
+    } catch {
+      return "branch"
+    }
+  }
+
+  const [mode, setMode] = createSignal<DiffMode>(readMode())
+  const cached = findLoaded(repoCandidates(), mode())
+  const initialFiles = cached ? parseReviewFiles(cached.snapshot.files) : []
+
+  const storedSelected = (id: string | undefined, files: ParsedReviewFile[]) => {
+    if (!id) return files[0]?.path
+    try {
+      const path = sessionStorage.getItem(`review-board:selected:${id}`)
+      return path && files.some((file) => file.path === path) ? path : files[0]?.path
+    } catch {
+      return files[0]?.path
+    }
+  }
+
+  const [snapshot, setSnapshot] = createSignal<ReviewSnapshot | undefined>(cached?.snapshot)
+  const [files, setFiles] = createSignal<ParsedReviewFile[]>(initialFiles)
+  const [threads, setThreads] = createSignal<ReviewThread[]>(cached?.threads ?? [])
+  const [viewed, setViewed] = createSignal<ReviewViewed>(cached?.viewed ?? {})
+  const [settings, setSettings] = createSignal<ReviewSettings>(
+    cached?.settings ?? {
+      treeView: "tree",
+      treeDensity: "compact",
+      groupViewed: true,
+      wrap: false,
+    },
+  )
+  const [selected, setSelected] = createSignal<string | undefined>(
+    storedSelected(cached?.snapshot.id, initialFiles),
+  )
+  const [loading, setLoading] = createSignal(!cached)
   const [error, setError] = createSignal<string>()
   let unsubscribe: (() => void) | undefined
 
@@ -74,29 +129,34 @@ export function ReviewPanel(props: ReviewPanelProps) {
     ))
   }
 
-  const repoCandidates = () =>
-    [
-      props.session.directory,
-      props.session.listedProject?.worktree,
-      props.session.project?.worktree,
-    ].filter((value, index, all): value is string => !!value && all.indexOf(value) === index)
-
-  const repo = () => repoCandidates()[0] ?? props.session.directory
-
   const apply = (value: Loaded) => {
+    setError(undefined)
     setSnapshot(value.snapshot)
     const parsed = parseReviewFiles(value.snapshot.files)
     setFiles(parsed)
     setThreads(value.threads)
     setViewed(value.viewed)
     setSettings(value.settings)
-    if (!selected() || !parsed.some((file) => file.path === selected())) setSelected(parsed[0]?.path)
+    setSelected((current) => {
+      if (current && parsed.some((file) => file.path === current)) return current
+      return storedSelected(value.snapshot.id, parsed)
+    })
+  }
+
+  const selectFile = (path: string) => {
+    setSelected(path)
+    const id = reviewID()
+    if (!id) return
+    try {
+      sessionStorage.setItem(`review-board:selected:${id}`, path)
+    } catch {}
   }
 
   let loadSeq = 0
 
   const load = async (options: { silent?: boolean } = {}) => {
     const silent = options.silent === true
+    const requestedMode = mode()
     const seq = ++loadSeq
     if (!silent) {
       setLoading(true)
@@ -104,17 +164,22 @@ export function ReviewPanel(props: ReviewPanelProps) {
     }
     try {
       let value: Loaded | undefined
+      let loadedRepo: string | undefined
       let lastError: unknown
       for (const repo of repoCandidates()) {
         try {
-          value = (await rpc().load({ repo, mode: mode() })) as Loaded
+          value = (await rpc().load({ repo, mode: requestedMode })) as Loaded
+          loadedRepo = repo
           break
         } catch (cause) {
           lastError = cause
         }
       }
       if (!value) throw lastError
-      if (seq === loadSeq) apply(value)
+      if (seq === loadSeq) {
+        if (loadedRepo) rememberLoaded(`${loadedRepo}:${requestedMode}`, value)
+        apply(value)
+      }
     } catch (cause) {
       if (!silent && seq === loadSeq) setError(formatError(cause))
     } finally {
@@ -134,6 +199,13 @@ export function ReviewPanel(props: ReviewPanelProps) {
       setThreads(value.threads)
       setViewed(value.viewed)
       setSettings(value.settings)
+      const key = repoCandidates()
+        .map((repo) => `${repo}:${mode()}`)
+        .find((candidate) => loadedCache.has(candidate))
+      if (key) {
+        const cached = loadedCache.get(key)
+        if (cached) loadedCache.set(key, { ...cached, threads: value.threads, viewed: value.viewed, settings: value.settings })
+      }
     } catch {}
   }
 
@@ -151,8 +223,17 @@ export function ReviewPanel(props: ReviewPanelProps) {
   createEffect(() => {
     const directory = repo()
     if (!directory) return
-    setSelected(undefined)
-    void load()
+    untrack(() => {
+      setSelected(undefined)
+      const value = findLoaded(repoCandidates(), mode())
+      if (value) {
+        apply(value)
+        setLoading(false)
+        void load({ silent: true })
+      } else {
+        void load()
+      }
+    })
   })
 
   createEffect(() => {
@@ -164,8 +245,18 @@ export function ReviewPanel(props: ReviewPanelProps) {
 
   const changeMode = (next: DiffMode) => {
     setMode(next)
+    try {
+      sessionStorage.setItem(modeStorageKey(), next)
+    } catch {}
     setSelected(undefined)
-    void load()
+    const value = findLoaded(repoCandidates(), next)
+    if (value) {
+      apply(value)
+      setLoading(false)
+      void load({ silent: true })
+    } else {
+      void load()
+    }
   }
 
   const toggleViewed = (path: string) => {
@@ -312,7 +403,7 @@ export function ReviewPanel(props: ReviewPanelProps) {
       onRefresh={() => void load()}
       onModeChange={changeMode}
       onSettingsChange={updateSettings}
-      onSelect={setSelected}
+      onSelect={selectFile}
       onToggleViewed={toggleViewed}
       onSetViewed={setViewedMany}
       onMarkAllViewed={markAllViewed}
