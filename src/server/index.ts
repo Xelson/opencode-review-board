@@ -1,11 +1,56 @@
 import { Plugin } from "@opencode/plugin"
 import { randomUUID } from "node:crypto"
+import { execFile, execFileSync } from "node:child_process"
+import { watch, type FSWatcher } from "node:fs"
+import { isAbsolute, join, relative, resolve } from "node:path"
 import { ReviewRpc } from "../rpc"
 import { loadReview } from "./git"
 import { formatThread, loadState, mutateState } from "./store"
 import type { ReviewSettings, ReviewThread, ThreadMessage } from "../core/types"
 
 const DEFAULT_MODE = "branch" as const
+
+function normalizePath(value: string) {
+  return value.replace(/\\/g, "/").replace(/^\.\//, "")
+}
+
+function isGitPath(path: string) {
+  return path === ".git" || path.startsWith(".git/") || path.includes("/.git/")
+}
+
+/** Paths in the working tree that Git considers changed; this also applies .gitignore. */
+function changedPaths(repo: string) {
+  return new Promise<Set<string>>((resolve, reject) => {
+    execFile(
+      "git",
+      ["status", "--porcelain", "-z", "--untracked-files=all"],
+      { cwd: repo, maxBuffer: 32 * 1024 * 1024 },
+      (error, stdout) => {
+        if (error && !stdout) {
+          reject(error)
+          return
+        }
+
+        const changed = new Set<string>()
+        const tokens = stdout.split("\0").filter(Boolean)
+
+        for (let index = 0; index < tokens.length; index++) {
+          const entry = tokens[index]
+          const path = normalizePath(entry.slice(3))
+          if (path) changed.add(path)
+
+          if (entry[0] === "R" || entry[0] === "C") {
+            index++
+            const previous = normalizePath(tokens[index] ?? "")
+            if (previous) changed.add(previous)
+          }
+        }
+
+        resolve(changed)
+      },
+    )
+  })
+}
 
 function threadMessage(author: ThreadMessage["author"], text: string): ThreadMessage {
   return { id: randomUUID(), author, text, createdAt: Date.now() }
@@ -33,6 +78,7 @@ export default Plugin.define({
           repo: input.repo ?? ctx.location.directory,
           mode: input.mode as "working" | "branch" | undefined,
         })
+        ensureWatch(snapshot.repo)
         const state = await loadState(store, snapshot.id)
         return { snapshot, ...state }
       },
@@ -135,6 +181,104 @@ export default Plugin.define({
         return { ok: true }
       },
     })
+
+    const watchers = new Map<string, () => void>()
+
+    /**
+     * Reload the panel after Git-visible working tree edits. Git status does the .gitignore
+     * parsing (including nested and global ignores), so no path patterns live here.
+     */
+    function ensureWatch(repo: string) {
+      if (watchers.has(repo)) return
+      const fsWatchers: FSWatcher[] = []
+      const pending = new Set<string>()
+      let timer: ReturnType<typeof setTimeout> | undefined
+
+      const emit = (mode: "working" | "branch" | "both") => {
+        if (mode !== "branch") {
+          void rpc.events.emit("changed", { reviewID: reviewID(repo, "working"), files: true })
+        }
+        if (mode !== "working") {
+          void rpc.events.emit("changed", { reviewID: reviewID(repo, "branch"), files: true })
+        }
+      }
+
+      const flush = async () => {
+        timer = undefined
+        const paths = [...pending]
+        pending.clear()
+        if (!paths.length) return
+        if (paths.includes(".")) {
+          emit("working")
+          return
+        }
+
+        const candidates = paths.filter((path) => path && !isGitPath(path))
+        if (!candidates.length) return
+
+        try {
+          const changed = await changedPaths(repo)
+          const relevant = candidates.some(
+            (path) => changed.has(path) || [...changed].some((item) => item.startsWith(`${path}/`)),
+          )
+          if (relevant) emit("working")
+        } catch {
+          emit("working")
+        }
+      }
+
+      const normalize = (value: string) => {
+        const normalized = normalizePath(value)
+        return isAbsolute(normalized) ? normalizePath(relative(repo, normalized)) : normalized
+      }
+
+      const schedule = (filename?: string | Buffer | null) => {
+        const path =
+          filename == null || filename === "" ? "." : normalize(String(filename)).replace(/\/+$/, "")
+        if (path && !path.startsWith("..")) pending.add(path)
+        if (timer) clearTimeout(timer)
+        timer = setTimeout(() => void flush(), 250)
+      }
+
+      const addRefWatcher = (path: string, recursive = false) => {
+        try {
+          const watcher = watch(path, recursive ? { recursive: true } : {}, () => {
+            if (timer) clearTimeout(timer)
+            timer = setTimeout(() => {
+              timer = undefined
+              emit("both")
+            }, 250)
+          })
+          watcher.on("error", () => {})
+          fsWatchers.push(watcher)
+        } catch {}
+      }
+
+      try {
+        const watcher = watch(repo, { recursive: true }, (_event, filename) => schedule(filename))
+        watcher.on("error", () => {})
+        fsWatchers.push(watcher)
+      } catch {}
+
+      try {
+        const gitDir = resolve(
+          repo,
+          execFileSync("git", ["rev-parse", "--git-dir"], { cwd: repo, encoding: "utf8" }).trim(),
+        )
+        const commonDir = resolve(
+          repo,
+          execFileSync("git", ["rev-parse", "--git-common-dir"], { cwd: repo, encoding: "utf8" }).trim(),
+        )
+        addRefWatcher(join(gitDir, "HEAD"))
+        addRefWatcher(join(commonDir, "refs"), true)
+        addRefWatcher(join(commonDir, "packed-refs"))
+      } catch {}
+
+      watchers.set(repo, () => {
+        if (timer) clearTimeout(timer)
+        for (const watcher of fsWatchers) watcher.close()
+      })
+    }
 
     const toolRegistration = await ctx.tool.transform((editor) => {
       editor.namespace({ name: "review", description: "Review board comments and resolutions" })
@@ -299,6 +443,8 @@ export default Plugin.define({
     })
 
     return async () => {
+      for (const close of watchers.values()) close()
+      watchers.clear()
       await contextHook.dispose()
       await toolRegistration.dispose()
       await rpc.dispose()

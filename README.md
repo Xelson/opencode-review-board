@@ -63,6 +63,14 @@ lines collapse into a technical hatch pattern with a centered line count.
   <img src="docs/images/unchanged.png" alt="Collapsed unchanged lines drawn as a diagonal pixel grid with a centered line count" width="820" />
 </p>
 
+### Live reload without the loader
+
+The panel watches the checkout. Git-visible edits reload the diff snapshot in the
+background; `.gitignore` rules are left to Git, so dependency and build output do not
+wake the review. A viewed file whose blob changed becomes unviewed on that reload, and
+commits refresh branch mode too. Existing content stays on screen while the new snapshot
+is fetched.
+
 ### Fullscreen, themes, and a compact tree
 
 The board can open as a fullscreen dialog with its own scroll position, so the panel and

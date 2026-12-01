@@ -116,7 +116,7 @@ export const ReviewRpc = Rpc.define({
     changed: {
       schema: {
         type: "object",
-        properties: { reviewID: string },
+        properties: { reviewID: string, files: boolean },
         required: ["reviewID"],
         additionalProperties: false,
       },

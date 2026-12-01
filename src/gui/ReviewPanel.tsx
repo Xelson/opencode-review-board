@@ -93,9 +93,15 @@ export function ReviewPanel(props: ReviewPanelProps) {
     if (!selected() || !parsed.some((file) => file.path === selected())) setSelected(parsed[0]?.path)
   }
 
-  const load = async () => {
-    setLoading(true)
-    setError(undefined)
+  let loadSeq = 0
+
+  const load = async (options: { silent?: boolean } = {}) => {
+    const silent = options.silent === true
+    const seq = ++loadSeq
+    if (!silent) {
+      setLoading(true)
+      setError(undefined)
+    }
     try {
       let value: Loaded | undefined
       let lastError: unknown
@@ -108,11 +114,11 @@ export function ReviewPanel(props: ReviewPanelProps) {
         }
       }
       if (!value) throw lastError
-      apply(value)
+      if (seq === loadSeq) apply(value)
     } catch (cause) {
-      setError(formatError(cause))
+      if (!silent && seq === loadSeq) setError(formatError(cause))
     } finally {
-      setLoading(false)
+      if (!silent) setLoading(false)
     }
   }
 
@@ -135,7 +141,9 @@ export function ReviewPanel(props: ReviewPanelProps) {
     unsubscribe?.()
     try {
       unsubscribe = rpc().events.on("changed", (event) => {
-        if (event.data.reviewID === reviewID()) void refreshState()
+        if (event.data.reviewID !== reviewID()) return
+        if (event.data.files) void load({ silent: true })
+        else void refreshState()
       })
     } catch {}
   }
