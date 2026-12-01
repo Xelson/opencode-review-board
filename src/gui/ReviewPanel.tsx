@@ -62,7 +62,7 @@ export function ReviewPanel(props: ReviewPanelProps) {
   const modeStorageKey = () => `review-board:mode:${repo()}`
   const readMode = (): DiffMode => {
     try {
-      return sessionStorage.getItem(modeStorageKey()) === "working" ? "working" : "branch"
+      return localStorage.getItem(modeStorageKey()) === "working" ? "working" : "branch"
     } catch {
       return "branch"
     }
@@ -75,7 +75,7 @@ export function ReviewPanel(props: ReviewPanelProps) {
   const storedSelected = (id: string | undefined, files: ParsedReviewFile[]) => {
     if (!id) return files[0]?.path
     try {
-      const path = sessionStorage.getItem(`review-board:selected:${id}`)
+      const path = localStorage.getItem(`review-board:selected:${id}`)
       return path && files.some((file) => file.path === path) ? path : files[0]?.path
     } catch {
       return files[0]?.path
@@ -148,7 +148,7 @@ export function ReviewPanel(props: ReviewPanelProps) {
     const id = reviewID()
     if (!id) return
     try {
-      sessionStorage.setItem(`review-board:selected:${id}`, path)
+      localStorage.setItem(`review-board:selected:${id}`, path)
     } catch {}
   }
 
@@ -246,7 +246,7 @@ export function ReviewPanel(props: ReviewPanelProps) {
   const changeMode = (next: DiffMode) => {
     setMode(next)
     try {
-      sessionStorage.setItem(modeStorageKey(), next)
+      localStorage.setItem(modeStorageKey(), next)
     } catch {}
     setSelected(undefined)
     const value = findLoaded(repoCandidates(), next)
