@@ -387,6 +387,15 @@ export function DiffStream(props: DiffStreamProps) {
   })
 
   const scrollStorageKey = () => (props.storageKey ? `review-board:diff:${props.storageKey}` : undefined)
+  const initialSaved = (() => {
+    const key = scrollStorageKey()
+    if (!key) return 0
+    try {
+      return Number(sessionStorage.getItem(key)) || 0
+    } catch {
+      return 0
+    }
+  })()
 
   let interacted = false
   let saveTimer: number | undefined
@@ -394,17 +403,39 @@ export function DiffStream(props: DiffStreamProps) {
   const restoreScroll = () => {
     const key = scrollStorageKey()
     if (!key) return false
-    const saved = Number(sessionStorage.getItem(key))
-    if (saved > 0) {
-      const apply = () => {
-        if (!interacted && host) host.scrollTop = saved
-      }
-      requestAnimationFrame(() => requestAnimationFrame(apply))
-      setTimeout(apply, 120)
-      setTimeout(apply, 350)
-      return true
+    let saved = 0
+    try {
+      saved = Number(sessionStorage.getItem(key)) || 0
+    } catch {}
+    if (saved <= 0) return false
+
+    let revealed = false
+    const reveal = () => {
+      if (revealed) return
+      revealed = true
+      if (host) host.style.visibility = ""
     }
-    return false
+    const apply = () => {
+      if (interacted || !host) {
+        reveal()
+        return true
+      }
+      host.scrollTop = saved
+      if (Math.abs(host.scrollTop - saved) < 1) {
+        reveal()
+        return true
+      }
+      return false
+    }
+
+    if (apply()) return true
+    requestAnimationFrame(() => {
+      if (!apply()) requestAnimationFrame(apply)
+    })
+    setTimeout(() => {
+      if (!apply()) reveal()
+    }, 350)
+    return true
   }
 
   onMount(() => {
@@ -432,7 +463,13 @@ export function DiffStream(props: DiffStreamProps) {
 
   onCleanup(() => view?.cleanUp())
 
-  return <div class="rb-diff-stream" ref={host} />
+  return (
+    <div
+      class="rb-diff-stream"
+      ref={host}
+      style={initialSaved > 0 ? { visibility: "hidden" } : undefined}
+    />
+  )
 }
 
 function renderHeader(

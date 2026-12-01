@@ -232,17 +232,42 @@ function VirtualList(props: VirtualProps) {
 
   const storage = () => (props.storageKey ? `review-board:tree:${props.storageKey}` : undefined)
   const savedScroll = () => Number(storage() ? sessionStorage.getItem(storage()!) : 0)
+  const initialSaved = (() => {
+    try {
+      return savedScroll()
+    } catch {
+      return 0
+    }
+  })()
   let restored = false
+  let revealed = false
   let scrolledByUser = false
   let saveTimer: number | undefined
   let frame = 0
 
+  const reveal = () => {
+    if (revealed) return
+    revealed = true
+    if (scroll) scroll.style.visibility = ""
+  }
+
   const applySaved = () => {
-    if (restored || scrolledByUser || !scroll) return
+    if (restored || scrolledByUser || !scroll) {
+      reveal()
+      return
+    }
     const saved = savedScroll()
-    if (!saved) return
-    restored = true
-    scroll.scrollTop = saved
+    if (!saved) {
+      reveal()
+      return
+    }
+    const max = Math.max(0, scroll.scrollHeight - scroll.clientHeight)
+    const target = Math.min(saved, max)
+    scroll.scrollTop = target
+    if (Math.abs(scroll.scrollTop - target) < 1) {
+      restored = true
+      reveal()
+    }
   }
 
   createEffect(() => {
@@ -256,7 +281,10 @@ function VirtualList(props: VirtualProps) {
     setViewport(scroll.clientHeight)
     requestAnimationFrame(applySaved)
     setTimeout(applySaved, 120)
-    setTimeout(applySaved, 350)
+    setTimeout(() => {
+      applySaved()
+      reveal()
+    }, 350)
     const save = () => {
       const key = storage()
       if (key) sessionStorage.setItem(key, String(scroll.scrollTop))
@@ -319,7 +347,11 @@ function VirtualList(props: VirtualProps) {
   })
 
   return (
-    <div class="rb-virtual" ref={scroll}>
+    <div
+      class="rb-virtual"
+      ref={scroll}
+      style={initialSaved > 0 ? { visibility: "hidden" } : undefined}
+    >
       <div style={{ position: "relative", height: `${props.count * props.rowHeight}px` }}>
         <For each={pinned()}>
           {(item) => (
