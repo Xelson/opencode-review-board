@@ -23,6 +23,12 @@ export interface ReviewFile {
   viewedKey: string
 }
 
+export interface ReviewBaseOption {
+  ref: string
+  group: "default" | "parent" | "other"
+  direct?: boolean
+}
+
 export interface ReviewSnapshot {
   id: string
   mode: DiffMode
@@ -31,8 +37,10 @@ export interface ReviewSnapshot {
   head: string
   /** Ref the branch diff was computed against, e.g. origin/supatest. */
   baseRef?: string
-  /** Remote branches that can be used as a branch-diff base. */
-  baseOptions?: string[]
+  /** True when branch mode also includes uncommitted working-tree changes. */
+  dirty?: boolean
+  /** Remote branches that can be used as a branch-diff base, grouped for the menu. */
+  baseOptions?: ReviewBaseOption[]
   files: ReviewFile[]
 }
 

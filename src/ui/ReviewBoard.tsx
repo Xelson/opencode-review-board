@@ -1,4 +1,4 @@
-import { createMemo, createSignal, Show } from "solid-js"
+import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js"
 import type {
   DiffMode,
   ParsedReviewFile,
@@ -88,6 +88,8 @@ export function ReviewBoard(props: ReviewBoardProps) {
   const [draft, setDraft] = createSignal<CommentDraft>()
   const [draftText, setDraftText] = createSignal("")
   const [showSettings, setShowSettings] = createSignal(false)
+  const [baseMenuOpen, setBaseMenuOpen] = createSignal(false)
+  let baseMenuRef: HTMLDivElement | undefined
   const [sidebarWidth, setSidebarWidth] = createSignal(readSidebarWidth())
   const [sidebarOpen, setSidebarOpen] = createSignal(true)
   const [collapsed, setCollapsed] = createSignal<Record<string, boolean>>({})
@@ -108,6 +110,23 @@ export function ReviewBoard(props: ReviewBoardProps) {
   const orderedFiles = createMemo(() =>
     orderReviewFiles(props.files, props.viewed, props.settings.treeView, false),
   )
+
+  createEffect(() => {
+    if (!baseMenuOpen()) return
+    const onPointer = (event: PointerEvent) => {
+      if (event.target instanceof Node && baseMenuRef?.contains(event.target)) return
+      setBaseMenuOpen(false)
+    }
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setBaseMenuOpen(false)
+    }
+    document.addEventListener("pointerdown", onPointer, true)
+    document.addEventListener("keydown", onKey)
+    onCleanup(() => {
+      document.removeEventListener("pointerdown", onPointer, true)
+      document.removeEventListener("keydown", onKey)
+    })
+  })
 
   const isViewed = (file: ParsedReviewFile) => props.viewed[file.path] === file.viewedKey
 
@@ -203,18 +222,72 @@ export function ReviewBoard(props: ReviewBoardProps) {
             {(snapshot) => (
               <>
                 <Show when={snapshot().mode === "branch" && !!snapshot().baseOptions?.length}>
-                  <UI.Select
-                    label="Base branch"
-                    value={props.base ?? ""}
-                    options={[
-                      { value: "", label: `Auto (${snapshot().baseRef ?? "default"})` },
-                      ...(snapshot().baseOptions ?? []).map((ref) => ({ value: ref, label: ref })),
-                    ]}
-                    onChange={(value) => props.onBaseChange?.(value)}
-                  />
+                  <div class="rb-base" ref={baseMenuRef}>
+                    <button
+                      type="button"
+                      class="rb-base-trigger"
+                      aria-haspopup="menu"
+                      aria-expanded={baseMenuOpen()}
+                      title={`${props.base || snapshot().baseRef || "base"} @ ${snapshot().base.slice(0, 8)}`}
+                      onClick={() => setBaseMenuOpen((open) => !open)}
+                    >
+                      <span class="rb-base-ref">{props.base || snapshot().baseRef || "base"}</span>
+                      <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                        <path d="m6 9 6 6 6-6" />
+                      </svg>
+                    </button>
+                    <Show when={baseMenuOpen()}>
+                      <div class="rb-base-menu" role="menu">
+                        <For each={snapshot().baseOptions}>
+                          {(option, index) => {
+                            const previous = () => snapshot().baseOptions?.[index() - 1]
+                            const selected = () => (props.base || snapshot().baseRef || "") === option.ref
+                            return (
+                              <>
+                                <Show when={option.group === "other" && previous()?.group !== "other"}>
+                                  <div class="rb-base-divider" />
+                                </Show>
+                                <button
+                                  type="button"
+                                  role="menuitemradio"
+                                  aria-checked={selected()}
+                                  class="rb-base-item"
+                                  data-selected={selected()}
+                                  onClick={() => {
+                                    props.onBaseChange?.(option.ref)
+                                    setBaseMenuOpen(false)
+                                  }}
+                                >
+                                  <span class="rb-base-item-ref">{option.ref}</span>
+                                  <Show when={option.group === "default"}>
+                                    <span class="rb-base-badge">default</span>
+                                  </Show>
+                                  <Show when={option.direct}>
+                                    <span class="rb-base-badge">direct parent</span>
+                                  </Show>
+                                </button>
+                              </>
+                            )
+                          }}
+                        </For>
+                      </div>
+                    </Show>
+                  </div>
                 </Show>
-                <div class="rb-mode-meta" title={`${snapshot().base}..${snapshot().head}`}>
-                  {snapshot().mode === "branch" ? `${snapshot().base.slice(0, 8)}…${snapshot().head.slice(0, 8)}` : "Uncommitted"}
+                <div class="rb-mode-meta" title={snapshot().mode === "branch" ? `${snapshot().base}..${snapshot().head}` : undefined}>
+                  {snapshot().mode === "branch" ? (
+                    <>
+                      <span class="rb-base-arrow">←</span>
+                      <span>{snapshot().head.slice(0, 8)}</span>
+                      <Show when={snapshot().dirty}>
+                        <span class="rb-dirty-dot" title="Includes uncommitted changes">
+                          *
+                        </span>
+                      </Show>
+                    </>
+                  ) : (
+                    "Uncommitted"
+                  )}
                 </div>
               </>
             )}

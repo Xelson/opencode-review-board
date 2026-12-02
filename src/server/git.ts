@@ -3,7 +3,7 @@ import { createHash } from "node:crypto"
 import { readFile, stat } from "node:fs/promises"
 import { promisify } from "node:util"
 import { resolve } from "node:path"
-import type { DiffMode, FileStatus, ReviewFile, ReviewSnapshot } from "../core/types"
+import type { DiffMode, FileStatus, ReviewBaseOption, ReviewFile, ReviewSnapshot } from "../core/types"
 
 const exec = promisify(execFile)
 
@@ -37,33 +37,6 @@ function gitBlobHash(text: string) {
   return gitBlobHashData(text)
 }
 
-/**
- * Tracked paths whose working-tree content differs from HEAD. In branch mode the
- * diff itself is committed, but an agent may edit those same files before the next
- * commit; the content hash keeps viewed marks honest until the working tree matches.
- */
-async function workingDirty(repo: string) {
-  const output = await git(repo, ["status", "--porcelain", "-z", "--untracked-files=no"])
-  const tokens = output.split("\0").filter(Boolean)
-  const result = new Map<string, string>()
-
-  for (let index = 0; index < tokens.length; index++) {
-    const entry = tokens[index]
-    const path = entry.slice(3)
-    if (path) {
-      let hash = "dirty"
-      try {
-        hash = gitBlobHashData(await readFile(resolve(repo, path)))
-      } catch {
-        hash = "deleted"
-      }
-      result.set(path, hash)
-    }
-    if (entry[0] === "R" || entry[0] === "C") index++
-  }
-
-  return result
-}
 
 export async function resolveRepo(input?: string) {
   const repo = resolve(input || process.cwd())
@@ -221,17 +194,86 @@ async function untrackedPatches(repo: string) {
   return patches
 }
 
-async function baseOptions(repo: string) {
+const baseOptionsCache = new Map<string, ReviewBaseOption[]>()
+
+async function baseOptions(repo: string, head: string, defaultRef: string) {
+  let refs: string[] = []
+  let refsKey = ""
   try {
-    const out = await git(repo, ["for-each-ref", "--format=%(refname:short)", "refs/remotes/origin"])
-    return out
+    refsKey = await git(repo, ["for-each-ref", "--format=%(refname:short) %(objectname)", "refs/remotes/origin"])
+    refs = refsKey
       .split("\n")
-      .map((ref) => ref.trim())
+      .map((line) => line.split(" ")[0]?.trim() ?? "")
       .filter((ref) => ref && ref !== "origin/HEAD")
-      .sort((a, b) => a.localeCompare(b))
-  } catch {
-    return []
+  } catch {}
+
+  let defaultTip = ""
+  try {
+    defaultTip = (await git(repo, ["rev-parse", "--verify", defaultRef])).trim()
+  } catch {}
+
+  const key = `${repo}:${head}:${defaultRef}:${defaultTip}:${refsKey}`
+  const cached = baseOptionsCache.get(key)
+  if (cached) return cached
+
+  const unique = [...new Set([defaultRef, ...refs])].filter(Boolean)
+  const infos: { ref: string; ahead: number; behind: number }[] = []
+
+  for (const ref of unique) {
+    try {
+      const counts = (await git(repo, ["rev-list", "--count", "--left-right", `${ref}...HEAD`]))
+        .trim()
+        .split(/\s+/)
+        .map(Number)
+      infos.push({ ref, behind: counts[0] ?? 0, ahead: counts[1] ?? 0 })
+    } catch {}
   }
+
+  const contained = infos
+    .filter((info) => info.ref !== defaultRef && info.behind === 0)
+    .sort((a, b) => a.ahead - b.ahead)
+
+  const parents: typeof contained = []
+  if (contained.length) {
+    parents.push(contained[0])
+    let current = contained[0]
+
+    while (true) {
+      let next: (typeof contained)[number] | undefined
+      for (const candidate of contained) {
+        if (parents.includes(candidate) || candidate.ahead <= current.ahead) continue
+        try {
+          await git(repo, ["merge-base", "--is-ancestor", candidate.ref, current.ref])
+          next = candidate
+          break
+        } catch {}
+      }
+      if (!next) break
+      parents.push(next)
+      current = next
+    }
+  }
+
+  const parentRefs = new Set(parents.map((parent) => parent.ref))
+  const options: ReviewBaseOption[] = [{ ref: defaultRef, group: "default" }]
+
+  parents.forEach((parent, index) => {
+    options.push({ ref: parent.ref, group: "parent", ...(index === 0 ? { direct: true } : {}) })
+  })
+
+  for (const info of infos
+    .filter((info) => info.ref !== defaultRef && !parentRefs.has(info.ref))
+    .sort((a, b) => a.ref.localeCompare(b.ref))) {
+    options.push({ ref: info.ref, group: "other" })
+  }
+
+  baseOptionsCache.set(key, options)
+  while (baseOptionsCache.size > 8) {
+    const oldest = baseOptionsCache.keys().next().value
+    if (oldest === undefined) break
+    baseOptionsCache.delete(oldest)
+  }
+  return options
 }
 
 export async function loadReview(input: {
@@ -246,14 +288,23 @@ export async function loadReview(input: {
   let base = head
   let patch = ""
   let baseRef: string | undefined
-  let options: string[] | undefined
+  let options: ReviewBaseOption[] | undefined
+  let dirty = false
 
   if (mode === "branch") {
-    baseRef = input.base?.trim() || (await defaultBase(repo))
+    const defaultRef = await defaultBase(repo)
+    baseRef = input.base?.trim() || defaultRef
     base = (await git(repo, ["merge-base", baseRef, "HEAD"])).trim()
-    options = await baseOptions(repo)
-    if (baseRef && !options.includes(baseRef)) options = [baseRef, ...options]
-    patch = await git(repo, ["diff", ...DIFF_ARGS, `${base}...HEAD`])
+    options = await baseOptions(repo, head, defaultRef)
+    if (baseRef && !options.some((option) => option.ref === baseRef)) {
+      const index = options.findIndex((option) => option.group === "other")
+      const item: ReviewBaseOption = { ref: baseRef, group: "other" }
+      options = index < 0 ? [...options, item] : [...options.slice(0, index), item, ...options.slice(index)]
+    }
+    patch = await git(repo, ["diff", ...DIFF_ARGS, base])
+    const untracked = await untrackedPatches(repo)
+    patch = [patch, ...untracked].filter(Boolean).join("\n")
+    dirty = !!(await git(repo, ["status", "--porcelain"]))
   } else {
     patch = await git(repo, ["diff", ...DIFF_ARGS, "HEAD"])
     const untracked = await untrackedPatches(repo)
@@ -265,16 +316,6 @@ export async function loadReview(input: {
     .filter((file): file is ReviewFile => !!file)
     .sort((a, b) => a.path.localeCompare(b.path))
 
-  if (mode === "branch") {
-    try {
-      const dirty = await workingDirty(repo)
-      for (const file of files) {
-        const suffix = dirty.get(file.path)
-        if (suffix) file.viewedKey = `${file.viewedKey}:${suffix}`
-      }
-    } catch {}
-  }
-
   return {
     id: `${repo}:${mode}`,
     mode,
@@ -282,6 +323,7 @@ export async function loadReview(input: {
     base,
     head: mode === "working" ? "WORKTREE" : head,
     ...(baseRef ? { baseRef } : {}),
+    ...(baseRef ? { dirty } : {}),
     ...(options ? { baseOptions: options } : {}),
     files,
   }

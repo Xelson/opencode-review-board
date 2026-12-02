@@ -41,6 +41,8 @@ body {
 }
 
 .rb-toolbar {
+  position: relative;
+  z-index: 5;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -71,10 +73,129 @@ body {
 }
 
 .rb-mode-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   color: var(--rb-faint);
   font-family: var(--rb-mono);
   font-size: 10px;
   white-space: nowrap;
+}
+
+.rb-base {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.rb-base-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  max-width: 240px;
+  padding: 0 7px;
+  border: 1px solid var(--rb-border);
+  border-radius: 4px;
+  background: var(--rb-layer);
+  color: var(--rb-fg);
+  font: 11px var(--rb-mono);
+  cursor: pointer;
+}
+
+.rb-base-trigger:hover {
+  background: var(--rb-layer-strong);
+}
+
+.rb-base-ref {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rb-base-trigger > svg {
+  flex: none;
+  color: var(--rb-muted);
+}
+
+.rb-base-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 60;
+  min-width: 340px;
+  max-width: min(480px, calc(100vw - 32px));
+  max-height: 60vh;
+  overflow: auto;
+  padding: 4px;
+  border: 1px solid var(--rb-border);
+  border-radius: 8px;
+  background: var(--rb-layer-strong);
+  box-shadow: 0 16px 40px #0009;
+}
+
+.rb-base-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 5px 7px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--rb-fg);
+  font: 11px var(--rb-mono);
+  text-align: left;
+  cursor: pointer;
+}
+
+.rb-base-item:hover {
+  background: var(--rb-layer);
+}
+
+.rb-base-item[data-selected="true"] {
+  background: var(--rb-accent-bg);
+  color: #fff;
+}
+
+.rb-base-item-ref {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rb-base-badge {
+  flex: none;
+  color: var(--rb-faint);
+  font-family: var(--rb-font);
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.rb-base-item[data-selected="true"] .rb-base-badge {
+  color: #fff;
+  opacity: .75;
+}
+
+.rb-base-divider {
+  height: 1px;
+  margin: 4px 2px;
+  background: var(--rb-border-muted);
+}
+
+.rb-base-arrow {
+  color: var(--rb-faint);
+}
+
+.rb-dirty-dot {
+  color: var(--rb-accent);
+  font-weight: 600;
 }
 
 .rb-add { color: var(--rb-add); }
