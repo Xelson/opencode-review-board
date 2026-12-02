@@ -210,7 +210,7 @@ export default Plugin.define({
         pending.clear()
         if (!paths.length) return
         if (paths.includes(".")) {
-          emit("working")
+          emit("both")
           return
         }
 
@@ -222,9 +222,9 @@ export default Plugin.define({
           const relevant = candidates.some(
             (path) => changed.has(path) || [...changed].some((item) => item.startsWith(`${path}/`)),
           )
-          if (relevant) emit("working")
+          if (relevant) emit("both")
         } catch {
-          emit("working")
+          emit("both")
         }
       }
 

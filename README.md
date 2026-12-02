@@ -26,7 +26,8 @@ exposes agent tools; the UI is a Solid panel that follows the app theme and keyb
 Mark a file as viewed and it moves into the **Viewed** group at the top, then collapses so
 the rest of the stream moves up. A progress bar shows how much of the branch is left. The
 viewed key is the new-side blob id, so a file that changes again becomes unviewed on the
-next load instead of silently staying “done”.
+next load instead of silently staying “done”. In branch mode, uncommitted working-tree
+edits also invalidate the mark, even though the branch diff itself is still committed.
 
 <p align="center">
   <img src="docs/images/reviewed.png" alt="Viewed files grouped at the top of the file tree with a progress bar" width="820" />

@@ -25,11 +25,44 @@ export async function git(cwd: string, args: string[]) {
   return result.stdout
 }
 
-function gitBlobHash(text: string) {
+function gitBlobHashData(data: string | Buffer) {
+  const buffer = typeof data === "string" ? Buffer.from(data) : data
   return createHash("sha1")
-    .update(`blob ${Buffer.byteLength(text)}\0`)
-    .update(text)
+    .update(`blob ${buffer.length}\0`)
+    .update(buffer)
     .digest("hex")
+}
+
+function gitBlobHash(text: string) {
+  return gitBlobHashData(text)
+}
+
+/**
+ * Tracked paths whose working-tree content differs from HEAD. In branch mode the
+ * diff itself is committed, but an agent may edit those same files before the next
+ * commit; the content hash keeps viewed marks honest until the working tree matches.
+ */
+async function workingDirty(repo: string) {
+  const output = await git(repo, ["status", "--porcelain", "-z", "--untracked-files=no"])
+  const tokens = output.split("\0").filter(Boolean)
+  const result = new Map<string, string>()
+
+  for (let index = 0; index < tokens.length; index++) {
+    const entry = tokens[index]
+    const path = entry.slice(3)
+    if (path) {
+      let hash = "dirty"
+      try {
+        hash = gitBlobHashData(await readFile(resolve(repo, path)))
+      } catch {
+        hash = "deleted"
+      }
+      result.set(path, hash)
+    }
+    if (entry[0] === "R" || entry[0] === "C") index++
+  }
+
+  return result
 }
 
 export async function resolveRepo(input?: string) {
@@ -231,6 +264,16 @@ export async function loadReview(input: {
     .map(parseFile)
     .filter((file): file is ReviewFile => !!file)
     .sort((a, b) => a.path.localeCompare(b.path))
+
+  if (mode === "branch") {
+    try {
+      const dirty = await workingDirty(repo)
+      for (const file of files) {
+        const suffix = dirty.get(file.path)
+        if (suffix) file.viewedKey = `${file.viewedKey}:${suffix}`
+      }
+    } catch {}
+  }
 
   return {
     id: `${repo}:${mode}`,
