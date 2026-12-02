@@ -196,23 +196,38 @@ async function untrackedPatches(repo: string) {
 
 const baseOptionsCache = new Map<string, ReviewBaseOption[]>()
 
+async function currentBranch(repo: string) {
+  try {
+    return (await git(repo, ["symbolic-ref", "--quiet", "--short", "HEAD"])).trim() || undefined
+  } catch {
+    return undefined
+  }
+}
+
 async function baseOptions(repo: string, head: string, defaultRef: string) {
   let refs: string[] = []
   let refsKey = ""
   try {
-    refsKey = await git(repo, ["for-each-ref", "--format=%(refname:short) %(objectname)", "refs/remotes/origin"])
+    refsKey = await git(repo, ["for-each-ref", "--format=%(refname) %(objectname)", "refs/remotes/origin"])
     refs = refsKey
       .split("\n")
-      .map((line) => line.split(" ")[0]?.trim() ?? "")
-      .filter((ref) => ref && ref !== "origin/HEAD")
+      .map((line) => line.slice(0, line.indexOf(" ")))
+      .filter((ref) => ref.startsWith("refs/remotes/origin/"))
+      .map((ref) => ref.slice("refs/remotes/".length))
+      .filter((ref) => ref !== "origin/HEAD")
   } catch {}
+
+  // The branch's own remote ref tracks the work under review, so it is not a base or a parent,
+  // even while the local branch has unpushed commits.
+  const branch = await currentBranch(repo)
+  const selfRef = branch && branch !== "HEAD" ? `origin/${branch}` : undefined
 
   let defaultTip = ""
   try {
     defaultTip = (await git(repo, ["rev-parse", "--verify", defaultRef])).trim()
   } catch {}
 
-  const key = `${repo}:${head}:${defaultRef}:${defaultTip}:${refsKey}`
+  const key = `${repo}:${head}:${defaultRef}:${defaultTip}:${selfRef ?? ""}:${refsKey}`
   const cached = baseOptionsCache.get(key)
   if (cached) return cached
 
@@ -229,8 +244,9 @@ async function baseOptions(repo: string, head: string, defaultRef: string) {
     } catch {}
   }
 
+  // A ref whose tip is HEAD itself is the same commit, not a parent.
   const contained = infos
-    .filter((info) => info.ref !== defaultRef && info.behind === 0)
+    .filter((info) => info.ref !== defaultRef && info.ref !== selfRef && info.behind === 0 && info.ahead > 0)
     .sort((a, b) => a.ahead - b.ahead)
 
   const parents: typeof contained = []
@@ -262,7 +278,13 @@ async function baseOptions(repo: string, head: string, defaultRef: string) {
   })
 
   for (const info of infos
-    .filter((info) => info.ref !== defaultRef && !parentRefs.has(info.ref))
+    .filter(
+      (info) =>
+        info.ref !== defaultRef &&
+        info.ref !== selfRef &&
+        !(info.ahead === 0 && info.behind === 0) &&
+        !parentRefs.has(info.ref),
+    )
     .sort((a, b) => a.ref.localeCompare(b.ref))) {
     options.push({ ref: info.ref, group: "other" })
   }
