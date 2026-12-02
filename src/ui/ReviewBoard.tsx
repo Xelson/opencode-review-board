@@ -101,7 +101,6 @@ export function ReviewBoard(props: ReviewBoardProps) {
     }
   })
 
-  const selectedFile = createMemo(() => props.files.find((file) => file.path === props.selected))
   // The tree groups viewed files at the top, but the diff stream keeps a stable path order.
   // Reordering an item under the reader jumps the viewport and corrupts CodeView's scroll anchor.
   const orderedFiles = createMemo(() =>
@@ -325,7 +324,7 @@ export function ReviewBoard(props: ReviewBoardProps) {
             <div class="rb-draft-meta">
               <span class="rb-draft-title">New comment</span>
               <span class="rb-draft-path">
-                {selectedFile()?.path ?? current().file}:{current().line}
+                {current().file}:{current().line}
               </span>
             </div>
             <textarea
