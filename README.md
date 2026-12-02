@@ -47,7 +47,9 @@ only marks the matching files inside it, never the hidden ones.
 
 Comments live on the diff line, not in a separate review tab. Threads support replies,
 markdown and fenced code blocks, and distinguish you from the agent. Resolving is a normal
-user action; an agent can only resolve a thread after an explicit permission prompt.
+user action; an agent can only resolve a thread after an explicit permission prompt. If a
+revision pushes a thread's line outside the visible hunks, the thread is pinned to the
+nearest file edge and marked **Not in the current diff** instead of disappearing.
 
 <p align="center">
   <img src="docs/images/comments.png" alt="Inline comment thread with a user message, an agent reply and a fenced code block" width="820" />

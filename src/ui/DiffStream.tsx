@@ -169,6 +169,11 @@ const DIFF_CSS = `
 }
 .rb-thread[data-status="resolved"] { opacity: .72; }
 .rb-thread[data-status="stale"] { border-color: #b7791f; }
+.rb-thread[data-detached="true"] { border-style: dashed; }
+.rb-detached-threads { margin: 6px 8px 8px 54px; display: flex; flex-direction: column; gap: 6px; }
+.rb-detached-threads .rb-thread { margin: 0; }
+.rb-detached-label { color: var(--rb-faint, #6f6f78); font-family: var(--font-family-mono, monospace); font-size: 10px; letter-spacing: .04em; }
+.rb-thread-line { color: var(--rb-faint, #6f6f78); font-family: var(--font-family-mono, monospace); font-size: 10px; opacity: .8; }
 .rb-thread-head {
   display: flex;
   align-items: center;
@@ -263,6 +268,103 @@ function threadVersion(
   )
 }
 
+type ThreadAnnotation =
+  | { kind: "thread"; thread: ReviewThread }
+  | { kind: "detached"; threads: ReviewThread[] }
+
+type Hunk = ParsedReviewFile["fileDiff"]["hunks"][number]
+type AnnotationSide = "additions" | "deletions"
+
+function hunkRange(hunk: Hunk, side: AnnotationSide) {
+  const start = side === "additions" ? hunk.additionStart : hunk.deletionStart
+  const count = side === "additions" ? hunk.additionCount : hunk.deletionCount
+  return count > 0 ? { start, end: start + count - 1 } : undefined
+}
+
+function anchorAt(hunk: Hunk, edge: "start" | "end", preferred: AnnotationSide) {
+  const sides: AnnotationSide[] = [preferred, preferred === "additions" ? "deletions" : "additions"]
+  for (const side of sides) {
+    const range = hunkRange(hunk, side)
+    if (!range) continue
+    return { side, line: edge === "start" ? range.start : range.end }
+  }
+  return undefined
+}
+
+/** A line that is outside every rendered hunk gets a fallback anchor at the nearest edge. */
+function detachedAnchor(file: ParsedReviewFile, thread: ReviewThread) {
+  const hunks = file.fileDiff.hunks
+  if (!hunks.length) return undefined
+
+  const ranges = hunks
+    .map((hunk) => {
+      const range = hunkRange(hunk, thread.side)
+      return range ? { ...range, hunk } : undefined
+    })
+    .filter((range): range is { start: number; end: number; hunk: Hunk } => !!range)
+
+  if (ranges.some((range) => thread.line >= range.start && thread.line <= range.end)) return undefined
+
+  const fallback = hunks
+    .map((hunk) => {
+      const range = hunkRange(hunk, "additions") ?? hunkRange(hunk, "deletions")
+      return range ? { ...range, hunk } : undefined
+    })
+    .filter((range): range is { start: number; end: number; hunk: Hunk } => !!range)
+
+  const bounds = ranges.length ? ranges : fallback
+  if (!bounds.length) return undefined
+
+  const first = Math.min(...bounds.map((range) => range.start))
+  const last = Math.max(...bounds.map((range) => range.end))
+  if (thread.line <= first) return anchorAt(hunks[0], "start", thread.side)
+  if (thread.line >= last) return anchorAt(hunks[hunks.length - 1], "end", thread.side)
+
+  const previous = ranges.filter((range) => range.end < thread.line).sort((a, b) => b.end - a.end)[0]
+  const next = ranges.filter((range) => range.start > thread.line).sort((a, b) => a.start - b.start)[0]
+
+  if (previous && next) {
+    return thread.line - previous.end <= next.start - thread.line
+      ? anchorAt(previous.hunk, "end", thread.side)
+      : anchorAt(next.hunk, "start", thread.side)
+  }
+  if (previous) return anchorAt(previous.hunk, "end", thread.side)
+  if (next) return anchorAt(next.hunk, "start", thread.side)
+  return anchorAt(hunks[0], "start", thread.side)
+}
+
+function annotationsFor(file: ParsedReviewFile, threads: ReviewThread[]) {
+  const annotations: DiffLineAnnotation<ThreadAnnotation>[] = []
+  const detached = new Map<string, { side: AnnotationSide; line: number; threads: ReviewThread[] }>()
+
+  for (const thread of threads) {
+    const anchor = detachedAnchor(file, thread)
+    if (!anchor) {
+      annotations.push({
+        side: thread.side,
+        lineNumber: thread.line,
+        metadata: { kind: "thread", thread },
+      })
+      continue
+    }
+
+    const key = `${anchor.side}:${anchor.line}`
+    const group = detached.get(key) ?? { ...anchor, threads: [] }
+    group.threads.push(thread)
+    detached.set(key, group)
+  }
+
+  for (const group of detached.values()) {
+    annotations.push({
+      side: group.side,
+      lineNumber: group.line,
+      metadata: { kind: "detached", threads: group.threads },
+    })
+  }
+
+  return annotations
+}
+
 let stylesInjected = false
 
 function ensureStyles() {
@@ -276,11 +378,11 @@ function ensureStyles() {
 
 export function DiffStream(props: DiffStreamProps) {
   let host!: HTMLDivElement
-  let view: CodeView<ReviewThread> | undefined
+  let view: CodeView<ThreadAnnotation> | undefined
 
   const byPath = createMemo(() => new Map(props.files.map((file) => [file.path, file])))
 
-  const items = createMemo<CodeViewDiffItem<ReviewThread>[]>(() => {
+  const items = createMemo<CodeViewDiffItem<ThreadAnnotation>[]>(() => {
     return props.files.map((file) => ({
       id: file.path,
       type: "diff" as const,
@@ -293,13 +395,10 @@ export function DiffStream(props: DiffStreamProps) {
         props.selected === file.path,
       ),
       collapsed: props.isCollapsed(file.path),
-      annotations: props.threads
-        .filter((thread) => thread.file === file.path)
-        .map<DiffLineAnnotation<ReviewThread>>((thread) => ({
-          side: thread.side,
-          lineNumber: thread.line,
-          metadata: thread,
-        })),
+      annotations: annotationsFor(
+        file,
+        props.threads.filter((thread) => thread.file === file.path),
+      ),
     }))
   })
 
@@ -331,14 +430,16 @@ export function DiffStream(props: DiffStreamProps) {
       })
     },
     renderAnnotation(annotation: unknown) {
-      const thread = (annotation as DiffLineAnnotation<ReviewThread>).metadata
-      if (!thread) return
-      return renderThread(thread, {
+      const metadata = (annotation as DiffLineAnnotation<ThreadAnnotation>).metadata
+      if (!metadata) return
+      const callbacks = {
         onReply: props.onReply,
         onResolve: props.onResolve,
         onReopen: props.onReopen,
         onDelete: props.onDeleteThread,
-      })
+      }
+      if (metadata.kind === "detached") return renderDetachedThreads(metadata.threads, callbacks)
+      return renderThread(metadata.thread, callbacks)
     },
     renderCustomHeader(diff: { name: string; prevName?: string }) {
       const file = byPath().get(diff.name)
@@ -358,7 +459,7 @@ export function DiffStream(props: DiffStreamProps) {
 
   onMount(() => {
     ensureStyles()
-    view = new CodeView<ReviewThread>(options() as any, diffWorkerPool())
+    view = new CodeView<ThreadAnnotation>(options() as any, diffWorkerPool())
     view.setup(host)
     view.setItems(items())
     const restored = restoreScroll()
@@ -546,19 +647,32 @@ function renderHeader(
   return root
 }
 
-function renderThread(
-  thread: ReviewThread,
-  callbacks: {
-    onReply(threadID: string, text: string): void
-    onResolve(threadID: string): void
-    onReopen(threadID: string): void
-    onDelete(threadID: string): void
-  },
-) {
+type ThreadCallbacks = {
+  onReply(threadID: string, text: string): void
+  onResolve(threadID: string): void
+  onReopen(threadID: string): void
+  onDelete(threadID: string): void
+}
+
+function renderDetachedThreads(threads: ReviewThread[], callbacks: ThreadCallbacks) {
+  const root = document.createElement("div")
+  root.className = "rb-detached-threads"
+
+  const label = document.createElement("div")
+  label.className = "rb-detached-label"
+  label.textContent = "Not in the current diff"
+  root.append(label)
+
+  for (const thread of threads) root.append(renderThread(thread, callbacks, true))
+  return root
+}
+
+function renderThread(thread: ReviewThread, callbacks: ThreadCallbacks, detached = false) {
   const root = document.createElement("div")
   root.className = "rb-thread"
   root.dataset.threadId = thread.id
   root.dataset.status = thread.status
+  root.dataset.detached = String(detached)
 
   const head = document.createElement("div")
   head.className = "rb-thread-head"
@@ -569,6 +683,12 @@ function renderThread(
   status.className = "rb-thread-status"
   status.textContent = thread.resolvedBy === "agent" ? "by agent" : thread.resolvedBy === "user" ? "by you" : ""
   head.append(status)
+  if (detached) {
+    const line = document.createElement("span")
+    line.className = "rb-thread-line"
+    line.textContent = `line ${thread.line}`
+    head.append(line)
+  }
   const spacer = document.createElement("span")
   spacer.className = "rb-spacer"
   head.append(spacer)
