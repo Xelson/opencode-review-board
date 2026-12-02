@@ -202,6 +202,14 @@ export function ReviewPanel(props: ReviewPanelProps) {
       if (seq === loadSeq) {
         if (loadedRepo) rememberLoaded(cacheKey(loadedRepo, requestedMode, requestedBase), value)
         apply(value)
+        // The server fell back to the default base (the remembered one is gone or is this
+        // branch's own remote), so forget the stale choice instead of showing it in the menu.
+        if (requestedMode === "branch" && requestedBase && value.snapshot.baseRef !== requestedBase) {
+          setBase("")
+          try {
+            localStorage.setItem(baseStorageKey(), "")
+          } catch {}
+        }
       }
     } catch (cause) {
       if (!silent && seq === loadSeq) setError(formatError(cause))

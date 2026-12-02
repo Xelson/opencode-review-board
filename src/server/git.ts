@@ -204,7 +204,20 @@ async function currentBranch(repo: string) {
   }
 }
 
-async function baseOptions(repo: string, head: string, defaultRef: string) {
+async function refExists(repo: string, ref: string) {
+  try {
+    await git(repo, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`])
+    return true
+  } catch {
+    return false
+  }
+}
+
+function selfRefFor(branch: string | undefined) {
+  return branch && branch !== "HEAD" ? `origin/${branch}` : undefined
+}
+
+async function baseOptions(repo: string, head: string, defaultRef: string, selfRef: string | undefined) {
   let refs: string[] = []
   let refsKey = ""
   try {
@@ -216,11 +229,6 @@ async function baseOptions(repo: string, head: string, defaultRef: string) {
       .map((ref) => ref.slice("refs/remotes/".length))
       .filter((ref) => ref !== "origin/HEAD")
   } catch {}
-
-  // The branch's own remote ref tracks the work under review, so it is not a base or a parent,
-  // even while the local branch has unpushed commits.
-  const branch = await currentBranch(repo)
-  const selfRef = branch && branch !== "HEAD" ? `origin/${branch}` : undefined
 
   let defaultTip = ""
   try {
@@ -273,9 +281,9 @@ async function baseOptions(repo: string, head: string, defaultRef: string) {
   const parentRefs = new Set(parents.map((parent) => parent.ref))
   const options: ReviewBaseOption[] = [{ ref: defaultRef, group: "default" }]
 
-  parents.forEach((parent, index) => {
-    options.push({ ref: parent.ref, group: "parent", ...(index === 0 ? { direct: true } : {}) })
-  })
+  // The chain is inferred from local refs only: it says which branches are already contained
+  // in this one, not which branch the merge request targets (that lives in GitLab).
+  for (const parent of parents) options.push({ ref: parent.ref, group: "parent" })
 
   for (const info of infos
     .filter(
@@ -315,9 +323,13 @@ export async function loadReview(input: {
 
   if (mode === "branch") {
     const defaultRef = await defaultBase(repo)
-    baseRef = input.base?.trim() || defaultRef
+    const selfRef = selfRefFor(await currentBranch(repo))
+    const requested = input.base?.trim()
+    // A remembered base can go stale (deleted branch) or point at the branch's own remote,
+    // which would give an empty diff. Fall back to the default instead of honouring it.
+    baseRef = requested && requested !== selfRef && (await refExists(repo, requested)) ? requested : defaultRef
     base = (await git(repo, ["merge-base", baseRef, "HEAD"])).trim()
-    options = await baseOptions(repo, head, defaultRef)
+    options = await baseOptions(repo, head, defaultRef, selfRef)
     if (baseRef && !options.some((option) => option.ref === baseRef)) {
       const index = options.findIndex((option) => option.group === "other")
       const item: ReviewBaseOption = { ref: baseRef, group: "other" }

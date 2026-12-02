@@ -262,9 +262,6 @@ export function ReviewBoard(props: ReviewBoardProps) {
                                   <Show when={option.group === "default"}>
                                     <span class="rb-base-badge">default</span>
                                   </Show>
-                                  <Show when={option.direct}>
-                                    <span class="rb-base-badge">direct parent</span>
-                                  </Show>
                                 </button>
                               </>
                             )

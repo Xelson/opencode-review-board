@@ -124,12 +124,15 @@ review feedback without having to call a tool first.
 
 ## Diff modes
 
-- **Working tree** — `git diff HEAD` plus untracked text files up to 2 MB.
-- **Branch changes** — `git diff $(git merge-base <base> HEAD)...HEAD`.
+- **Working tree** — only uncommitted changes: `git diff HEAD` plus untracked text files up to 2 MB.
+- **Branch changes** — the branch with the working tree folded in: `git diff $(git merge-base <base>)` plus untracked files. Committed and uncommitted changes are both visible.
 
-Branch mode defaults to `origin/HEAD`. When a merge request targets another branch, pick
-that branch in the **Base** selector next to the diff mode; the diff then uses its merge
-base, matching GitLab's view. The choice is remembered per checkout.
+Branch mode defaults to `origin/HEAD`. The base menu lists the default branch first, then the
+branches whose commits are already contained in this branch (nearest first), and puts unrelated
+remote branches after a divider. That order is inferred from local refs — the panel does not
+read the merge request target from GitLab — so the default branch is used unless you pick
+another base. The choice is remembered per checkout, and is dropped if the branch disappears or
+is the branch's own remote.
 
 ## Development
 

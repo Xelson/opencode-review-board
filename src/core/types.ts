@@ -25,8 +25,8 @@ export interface ReviewFile {
 
 export interface ReviewBaseOption {
   ref: string
+  /** "parent" = a branch whose tip is already contained in this branch, nearest first. */
   group: "default" | "parent" | "other"
-  direct?: boolean
 }
 
 export interface ReviewSnapshot {
