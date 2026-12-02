@@ -42,9 +42,13 @@ function rememberLoaded(key: string, value: Loaded) {
   }
 }
 
-function findLoaded(repos: string[], mode: DiffMode) {
+function cacheKey(repo: string, mode: DiffMode, base: string) {
+  return `${repo}:${mode}:${mode === "branch" ? base : ""}`
+}
+
+function findLoaded(repos: string[], mode: DiffMode, base: string) {
   for (const repo of repos) {
-    const value = loadedCache.get(`${repo}:${mode}`)
+    const value = loadedCache.get(cacheKey(repo, mode, base))
     if (value) return value
   }
   return undefined
@@ -68,8 +72,18 @@ export function ReviewPanel(props: ReviewPanelProps) {
     }
   }
 
+  const baseStorageKey = () => `review-board:base:${repo()}`
+  const readBase = () => {
+    try {
+      return localStorage.getItem(baseStorageKey()) ?? ""
+    } catch {
+      return ""
+    }
+  }
+
   const [mode, setMode] = createSignal<DiffMode>(readMode())
-  const cached = findLoaded(repoCandidates(), mode())
+  const [base, setBase] = createSignal(readBase())
+  const cached = findLoaded(repoCandidates(), mode(), base())
   const initialFiles = cached ? parseReviewFiles(cached.snapshot.files) : []
 
   const storedSelected = (id: string | undefined, files: ParsedReviewFile[]) => {
@@ -157,6 +171,7 @@ export function ReviewPanel(props: ReviewPanelProps) {
   const load = async (options: { silent?: boolean } = {}) => {
     const silent = options.silent === true
     const requestedMode = mode()
+    const requestedBase = base()
     const seq = ++loadSeq
     if (!silent) {
       setLoading(true)
@@ -168,7 +183,11 @@ export function ReviewPanel(props: ReviewPanelProps) {
       let lastError: unknown
       for (const repo of repoCandidates()) {
         try {
-          value = (await rpc().load({ repo, mode: requestedMode })) as Loaded
+          value = (await rpc().load({
+            repo,
+            mode: requestedMode,
+            base: requestedMode === "branch" ? requestedBase || undefined : undefined,
+          })) as Loaded
           loadedRepo = repo
           break
         } catch (cause) {
@@ -177,7 +196,7 @@ export function ReviewPanel(props: ReviewPanelProps) {
       }
       if (!value) throw lastError
       if (seq === loadSeq) {
-        if (loadedRepo) rememberLoaded(`${loadedRepo}:${requestedMode}`, value)
+        if (loadedRepo) rememberLoaded(cacheKey(loadedRepo, requestedMode, requestedBase), value)
         apply(value)
       }
     } catch (cause) {
@@ -200,7 +219,7 @@ export function ReviewPanel(props: ReviewPanelProps) {
       setViewed(value.viewed)
       setSettings(value.settings)
       const key = repoCandidates()
-        .map((repo) => `${repo}:${mode()}`)
+        .map((repo) => cacheKey(repo, mode(), base()))
         .find((candidate) => loadedCache.has(candidate))
       if (key) {
         const cached = loadedCache.get(key)
@@ -225,7 +244,7 @@ export function ReviewPanel(props: ReviewPanelProps) {
     if (!directory) return
     untrack(() => {
       setSelected(undefined)
-      const value = findLoaded(repoCandidates(), mode())
+      const value = findLoaded(repoCandidates(), mode(), base())
       if (value) {
         apply(value)
         setLoading(false)
@@ -249,7 +268,23 @@ export function ReviewPanel(props: ReviewPanelProps) {
       localStorage.setItem(modeStorageKey(), next)
     } catch {}
     setSelected(undefined)
-    const value = findLoaded(repoCandidates(), next)
+    const value = findLoaded(repoCandidates(), next, base())
+    if (value) {
+      apply(value)
+      setLoading(false)
+      void load({ silent: true })
+    } else {
+      void load()
+    }
+  }
+
+  const changeBase = (next: string) => {
+    setBase(next)
+    try {
+      localStorage.setItem(baseStorageKey(), next)
+    } catch {}
+    setSelected(undefined)
+    const value = findLoaded(repoCandidates(), mode(), next)
     if (value) {
       apply(value)
       setLoading(false)
@@ -404,6 +439,8 @@ export function ReviewPanel(props: ReviewPanelProps) {
       onModeChange={changeMode}
       onSettingsChange={updateSettings}
       onSelect={selectFile}
+      base={base()}
+      onBaseChange={changeBase}
       onToggleViewed={toggleViewed}
       onSetViewed={setViewedMany}
       onMarkAllViewed={markAllViewed}

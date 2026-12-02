@@ -188,9 +188,23 @@ async function untrackedPatches(repo: string) {
   return patches
 }
 
+async function baseOptions(repo: string) {
+  try {
+    const out = await git(repo, ["for-each-ref", "--format=%(refname:short)", "refs/remotes/origin"])
+    return out
+      .split("\n")
+      .map((ref) => ref.trim())
+      .filter((ref) => ref && ref !== "origin/HEAD")
+      .sort((a, b) => a.localeCompare(b))
+  } catch {
+    return []
+  }
+}
+
 export async function loadReview(input: {
   repo?: string
   mode?: DiffMode
+  base?: string
 }): Promise<ReviewSnapshot> {
   const repo = await resolveRepo(input.repo)
   const mode: DiffMode = input.mode === "branch" ? "branch" : "working"
@@ -198,10 +212,14 @@ export async function loadReview(input: {
 
   let base = head
   let patch = ""
+  let baseRef: string | undefined
+  let options: string[] | undefined
 
   if (mode === "branch") {
-    const baseRef = await defaultBase(repo)
+    baseRef = input.base?.trim() || (await defaultBase(repo))
     base = (await git(repo, ["merge-base", baseRef, "HEAD"])).trim()
+    options = await baseOptions(repo)
+    if (baseRef && !options.includes(baseRef)) options = [baseRef, ...options]
     patch = await git(repo, ["diff", ...DIFF_ARGS, `${base}...HEAD`])
   } else {
     patch = await git(repo, ["diff", ...DIFF_ARGS, "HEAD"])
@@ -220,6 +238,8 @@ export async function loadReview(input: {
     repo,
     base,
     head: mode === "working" ? "WORKTREE" : head,
+    ...(baseRef ? { baseRef } : {}),
+    ...(options ? { baseOptions: options } : {}),
     files,
   }
 }

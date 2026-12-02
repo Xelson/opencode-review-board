@@ -47,6 +47,7 @@ function App() {
   const [hydrated, setHydrated] = createSignal(false)
   const [settings, setSettings] = createSignal<ReviewSettings>(readJSON(settingsKey, DEFAULT_SETTINGS))
   const [mode, setMode] = createSignal<DiffMode>((localStorage.getItem(modeKey) as DiffMode) || "branch")
+  const [base, setBase] = createSignal(localStorage.getItem("review-board.base") || "")
   const [selected, setSelected] = createSignal<string>()
   const [loading, setLoading] = createSignal(true)
   const [error, setError] = createSignal<string>()
@@ -63,6 +64,7 @@ function App() {
     try {
       const query = new URLSearchParams({ mode: mode() })
       if (repo) query.set("repo", repo)
+      if (base()) query.set("base", base())
       const response = await fetch(`/api/review?${query}`)
       const body = await response.json()
       if (!response.ok) throw new Error(body.error ?? response.statusText)
@@ -111,6 +113,13 @@ function App() {
   const changeMode = (next: DiffMode) => {
     setMode(next)
     localStorage.setItem(modeKey, next)
+    setSelected(undefined)
+    void load()
+  }
+
+  const changeBase = (next: string) => {
+    setBase(next)
+    localStorage.setItem("review-board.base", next)
     setSelected(undefined)
     void load()
   }
@@ -220,6 +229,8 @@ function App() {
           viewed={viewed()}
           settings={settings()}
           selected={selected()}
+          base={base()}
+          onBaseChange={changeBase}
           loading={loading()}
           error={error()}
           storageKey={snapshot()?.id}

@@ -29,6 +29,10 @@ export interface ReviewSnapshot {
   repo: string
   base: string
   head: string
+  /** Ref the branch diff was computed against, e.g. origin/supatest. */
+  baseRef?: string
+  /** Remote branches that can be used as a branch-diff base. */
+  baseOptions?: string[]
   files: ReviewFile[]
 }
 

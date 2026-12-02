@@ -8,8 +8,9 @@ export function reviewApi(req: Connect.IncomingMessage, res: import("node:http")
 
   const repo = url.searchParams.get("repo") || process.env.REVIEW_REPO || process.cwd()
   const mode = (url.searchParams.get("mode") || "branch") as DiffMode
+  const base = url.searchParams.get("base") || undefined
 
-  loadReview({ repo, mode })
+  loadReview({ repo, mode, base })
     .then((snapshot) => {
       res.statusCode = 200
       res.setHeader("content-type", "application/json; charset=utf-8")

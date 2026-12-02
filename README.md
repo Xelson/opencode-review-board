@@ -122,11 +122,11 @@ review feedback without having to call a tool first.
 ## Diff modes
 
 - **Working tree** — `git diff HEAD` plus untracked text files up to 2 MB.
-- **Branch changes** — `git diff $(git merge-base origin/HEAD HEAD)...HEAD`.
+- **Branch changes** — `git diff $(git merge-base <base> HEAD)...HEAD`.
 
-Branch mode uses `origin/HEAD` as the base. If a merge request targets another branch,
-the file count can differ from GitLab's, because GitLab compares against that branch's
-merge base. A per-review base selector is not exposed yet.
+Branch mode defaults to `origin/HEAD`. When a merge request targets another branch, pick
+that branch in the **Base** selector next to the diff mode; the diff then uses its merge
+base, matching GitLab's view. The choice is remembered per checkout.
 
 ## Development
 
@@ -162,6 +162,5 @@ src/
 ## Limitations
 
 - Comments live in the plugin store; GitLab discussion sync is a separate integration.
-- Branch mode uses `origin/HEAD`; custom merge request bases are not configurable yet.
 - The fullscreen and panel scroll positions are stored per session in `sessionStorage`.
 - The diff is unified only; split view is not implemented.

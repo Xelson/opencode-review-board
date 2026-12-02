@@ -24,10 +24,12 @@ export interface ReviewBoardProps {
   error?: string
   storageKey?: string
   stateKey?: string
+  base?: string
   theme?: "light" | "dark" | "system"
   ui?: ReviewUi
   onRefresh(): void
   onModeChange(mode: DiffMode): void
+  onBaseChange?(base: string): void
   onSettingsChange(patch: Partial<ReviewSettings>): void
   onSelect(path: string): void
   onToggleViewed(path: string): void
@@ -199,9 +201,22 @@ export function ReviewBoard(props: ReviewBoardProps) {
           />
           <Show when={props.snapshot}>
             {(snapshot) => (
-              <div class="rb-mode-meta" title={`${snapshot().base}..${snapshot().head}`}>
-                {snapshot().mode === "branch" ? `${snapshot().base.slice(0, 8)}…${snapshot().head.slice(0, 8)}` : "Uncommitted"}
-              </div>
+              <>
+                <Show when={snapshot().mode === "branch" && !!snapshot().baseOptions?.length}>
+                  <UI.Select
+                    label="Base branch"
+                    value={props.base ?? ""}
+                    options={[
+                      { value: "", label: `Auto (${snapshot().baseRef ?? "default"})` },
+                      ...(snapshot().baseOptions ?? []).map((ref) => ({ value: ref, label: ref })),
+                    ]}
+                    onChange={(value) => props.onBaseChange?.(value)}
+                  />
+                </Show>
+                <div class="rb-mode-meta" title={`${snapshot().base}..${snapshot().head}`}>
+                  {snapshot().mode === "branch" ? `${snapshot().base.slice(0, 8)}…${snapshot().head.slice(0, 8)}` : "Uncommitted"}
+                </div>
+              </>
             )}
           </Show>
         </div>

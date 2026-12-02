@@ -77,6 +77,7 @@ export default Plugin.define({
         const snapshot = await loadReview({
           repo: input.repo ?? ctx.location.directory,
           mode: input.mode as "working" | "branch" | undefined,
+          base: input.base as string | undefined,
         })
         ensureWatch(snapshot.repo)
         const state = await loadState(store, snapshot.id)

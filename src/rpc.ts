@@ -16,7 +16,7 @@ export const ReviewRpc = Rpc.define({
     load: {
       input: {
         type: "object",
-        properties: { repo: string, mode },
+        properties: { repo: string, mode, base: string },
         additionalProperties: false,
       },
       output: object,
