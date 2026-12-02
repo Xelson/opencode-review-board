@@ -382,24 +382,31 @@ export function ReviewBoard(props: ReviewBoardProps) {
                 when={props.files.length}
                 fallback={<div class="rb-state">No changes in this mode.</div>}
               >
-                <DiffStream
-                  files={orderedFiles()}
-                  threads={props.threads}
-                  viewed={props.viewed}
-                  selected={props.selected}
-                  wrap={props.settings.wrap}
-                  storageKey={props.storageKey}
-                  theme={props.theme}
-                  onSelectFile={props.onSelect}
-                  onToggleViewed={toggleViewed}
-                  isCollapsed={isCollapsed}
-                  onToggleCollapsed={toggleCollapsed}
-                  onStartComment={startComment}
-                  onReply={props.onReply}
-                  onResolve={props.onResolve}
-                  onReopen={props.onReopen}
-                  onDeleteThread={props.onDeleteThread}
-                />
+                {/* A different review (mode or base) gets a fresh stream: reusing CodeView
+                    across two diffs keeps the old scroll anchor and height, which makes the
+                    viewport fight the new layout. */}
+                <Show when={props.storageKey ?? "review"} keyed>
+                  {(key) => (
+                    <DiffStream
+                      files={orderedFiles()}
+                      threads={props.threads}
+                      viewed={props.viewed}
+                      selected={props.selected}
+                      wrap={props.settings.wrap}
+                      storageKey={key}
+                      theme={props.theme}
+                      onSelectFile={props.onSelect}
+                      onToggleViewed={toggleViewed}
+                      isCollapsed={isCollapsed}
+                      onToggleCollapsed={toggleCollapsed}
+                      onStartComment={startComment}
+                      onReply={props.onReply}
+                      onResolve={props.onResolve}
+                      onReopen={props.onReopen}
+                      onDeleteThread={props.onDeleteThread}
+                    />
+                  )}
+                </Show>
               </Show>
             </Show>
           </Show>

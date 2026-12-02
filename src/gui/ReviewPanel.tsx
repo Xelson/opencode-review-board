@@ -1,4 +1,4 @@
-import { createEffect, createSignal, onCleanup, onMount, untrack } from "solid-js"
+import { batch, createEffect, createSignal, onCleanup, onMount, untrack } from "solid-js"
 import type { Context } from "@opencode/plugin/gui"
 import type { MountedSession } from "@opencode/plugin/gui"
 import { ReviewBoard } from "../ui/ReviewBoard"
@@ -144,16 +144,20 @@ export function ReviewPanel(props: ReviewPanelProps) {
   }
 
   const apply = (value: Loaded) => {
-    setError(undefined)
-    setSnapshot(value.snapshot)
+    // One transaction: the tree, the diff and the selection must never observe a half-applied
+    // snapshot (e.g. new files with the previous mode's viewed marks).
     const parsed = parseReviewFiles(value.snapshot.files)
-    setFiles(parsed)
-    setThreads(value.threads)
-    setViewed(value.viewed)
-    setSettings(value.settings)
-    setSelected((current) => {
-      if (current && parsed.some((file) => file.path === current)) return current
-      return storedSelected(value.snapshot.id, parsed)
+    batch(() => {
+      setError(undefined)
+      setSnapshot(value.snapshot)
+      setFiles(parsed)
+      setThreads(value.threads)
+      setViewed(value.viewed)
+      setSettings(value.settings)
+      setSelected((current) => {
+        if (current && parsed.some((file) => file.path === current)) return current
+        return storedSelected(value.snapshot.id, parsed)
+      })
     })
   }
 

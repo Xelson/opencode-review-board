@@ -540,9 +540,11 @@ export function DiffStream(props: DiffStreamProps) {
   }
 
   onMount(() => {
-    const key = scrollStorageKey()
-    if (!key) return
-    const save = () => sessionStorage.setItem(key, String(host.scrollTop))
+    if (!scrollStorageKey()) return
+    const save = () => {
+      const key = scrollStorageKey()
+      if (key) sessionStorage.setItem(key, String(host.scrollTop))
+    }
     const scheduleSave = () => {
       if (saveTimer !== undefined) return
       saveTimer = window.setTimeout(() => {

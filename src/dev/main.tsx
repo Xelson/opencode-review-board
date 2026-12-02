@@ -1,4 +1,4 @@
-import { createEffect, createSignal, onMount, Show } from "solid-js"
+import { batch, createEffect, createSignal, onMount, Show } from "solid-js"
 import { render } from "solid-js/web"
 import type { CommentDraft } from "../ui/DiffStream"
 import { ReviewBoard } from "../ui/ReviewBoard"
@@ -57,30 +57,63 @@ function App() {
 
   const reviewKey = () => (snapshot() ? `review-board.${snapshot()!.id}` : "review-board.pending")
 
-  const load = async () => {
-    setLoading(true)
-    setHydrated(false)
-    setError(undefined)
+  interface Loaded {
+    snapshot: ReviewSnapshot
+    files: ParsedReviewFile[]
+    threads: ReviewThread[]
+    viewed: ReviewViewed
+  }
+
+  // Mirrors the panel: switching modes reuses the last snapshot for that mode instead of
+  // flashing a loader, then revalidates silently.
+  const cache = new Map<string, Loaded>()
+  const cacheKey = (value: DiffMode, ref: string) => `${value}:${ref}`
+  let loadSeq = 0
+
+  const applyLoaded = (value: Loaded) => {
+    batch(() => {
+      setSnapshot(value.snapshot)
+      setFiles(value.files)
+      setThreads(value.threads)
+      setViewed(value.viewed)
+      setSelected((current) =>
+        current && value.files.some((file) => file.path === current) ? current : value.files[0]?.path,
+      )
+      setHydrated(true)
+    })
+  }
+
+  const load = async (options: { silent?: boolean } = {}) => {
+    const silent = options.silent === true
+    const requestedMode = mode()
+    const requestedBase = base()
+    const seq = ++loadSeq
+    if (!silent) {
+      setLoading(true)
+      setHydrated(false)
+      setError(undefined)
+    }
     try {
-      const query = new URLSearchParams({ mode: mode() })
+      const query = new URLSearchParams({ mode: requestedMode })
       if (repo) query.set("repo", repo)
-      if (base()) query.set("base", base())
+      if (requestedBase) query.set("base", requestedBase)
       const response = await fetch(`/api/review?${query}`)
       const body = await response.json()
       if (!response.ok) throw new Error(body.error ?? response.statusText)
       const next = body as ReviewSnapshot
-      setSnapshot(next)
-      const parsed = parseReviewFiles(next.files)
-      setFiles(parsed)
-      if (!selected() || !parsed.some((file) => file.path === selected())) setSelected(parsed[0]?.path)
       const saved = readJSON<{ threads?: ReviewThread[]; viewed?: ReviewViewed }>(`review-board.data.${next.id}`, {})
-      setThreads(saved.threads ?? [])
-      setViewed(saved.viewed ?? {})
-      setHydrated(true)
+      const value: Loaded = {
+        snapshot: next,
+        files: parseReviewFiles(next.files),
+        threads: saved.threads ?? [],
+        viewed: saved.viewed ?? {},
+      }
+      cache.set(cacheKey(requestedMode, requestedBase), value)
+      if (seq === loadSeq) applyLoaded(value)
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause))
+      if (!silent && seq === loadSeq) setError(cause instanceof Error ? cause.message : String(cause))
     } finally {
-      setLoading(false)
+      if (!silent && seq === loadSeq) setLoading(false)
     }
   }
 
@@ -110,18 +143,28 @@ function App() {
 
   const updateSettings = (patch: Partial<ReviewSettings>) => setSettings((current) => ({ ...current, ...patch }))
 
+  const switchTo = (nextMode: DiffMode, nextBase: string) => {
+    setSelected(undefined)
+    const cached = cache.get(cacheKey(nextMode, nextBase))
+    if (cached) {
+      applyLoaded(cached)
+      setLoading(false)
+      void load({ silent: true })
+    } else {
+      void load()
+    }
+  }
+
   const changeMode = (next: DiffMode) => {
     setMode(next)
     localStorage.setItem(modeKey, next)
-    setSelected(undefined)
-    void load()
+    switchTo(next, base())
   }
 
   const changeBase = (next: string) => {
     setBase(next)
     localStorage.setItem("review-board.base", next)
-    setSelected(undefined)
-    void load()
+    switchTo(mode(), next)
   }
 
   const toggleViewed = (path: string) => {

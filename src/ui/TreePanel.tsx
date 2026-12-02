@@ -244,7 +244,6 @@ function VirtualList(props: VirtualProps) {
   let scrolledByUser = false
   let saveTimer: number | undefined
   let frame = 0
-
   const reveal = () => {
     if (revealed) return
     revealed = true
@@ -269,6 +268,23 @@ function VirtualList(props: VirtualProps) {
       reveal()
     }
   }
+
+  let activeStorageKey: string | undefined
+
+  // Each review (mode/base) owns its own list offset. Resetting on the key change keeps the
+  // previous mode's deep offset from being clamped into a jump under the pointer.
+  createEffect(() => {
+    const key = storage()
+    const initial = activeStorageKey === undefined
+    if (key === activeStorageKey) return
+    activeStorageKey = key
+    if (initial) return
+    restored = false
+    scrolledByUser = false
+    reveal()
+    if (scroll) scroll.scrollTop = 0
+    setScrollTop(0)
+  })
 
   createEffect(() => {
     if (props.count === 0) return
@@ -319,9 +335,13 @@ function VirtualList(props: VirtualProps) {
   })
 
   const range = createMemo(() => {
-    const start = Math.max(0, Math.floor(scrollTop() / props.rowHeight) - 8)
-    const count = Math.ceil((viewport() || 360) / props.rowHeight) + 16
-    return { start, end: Math.min(props.count, start + count) }
+    const rowHeight = Math.max(1, props.rowHeight)
+    const rows = Math.max(0, props.count)
+    const visible = Math.ceil((viewport() || 360) / rowHeight)
+    // Clamp against the current count: after a mode switch the list shrinks before the
+    // clamped scrollTop lands in a signal, and an unclamped window would render no rows.
+    const start = Math.max(0, Math.min(Math.floor(scrollTop() / rowHeight) - 8, rows - visible))
+    return { start, end: Math.min(rows, start + visible + 16) }
   })
 
   // Section headers live in the flow at their group offsets so position: sticky can pin them for the
