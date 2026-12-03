@@ -17,7 +17,9 @@ const DIFF_ARGS = [
 ]
 
 export async function git(cwd: string, args: string[]) {
-  const result = await exec("git", args, {
+  // Keep patches in UTF-8: with the default core.quotePath git turns every non-ASCII byte of
+  // a path into \NNN, so a file called "Кухня.ts" arrives as \320\232\321\203...
+  const result = await exec("git", ["-c", "core.quotePath=false", ...args], {
     cwd,
     maxBuffer: 256 * 1024 * 1024,
     encoding: "utf8",
@@ -64,16 +66,47 @@ export async function defaultBase(repo: string) {
   return "HEAD~1"
 }
 
+const ESCAPES: Record<string, string> = {
+  a: "\x07",
+  b: "\b",
+  f: "\f",
+  n: "\n",
+  r: "\r",
+  t: "\t",
+  v: "\v",
+  "\\": "\\",
+  '"': '"',
+}
+
+/**
+ * Decode git's C-style quoted paths. Octal escapes are byte sequences, not code points, so they
+ * are collected as bytes and decoded as UTF-8 once.
+ */
 function unquote(value: string) {
-  if (value.startsWith('"') && value.endsWith('"')) {
-    return value
-      .slice(1, -1)
-      .replace(/\\"/g, '"')
-      .replace(/\\t/g, "\t")
-      .replace(/\\n/g, "\n")
-      .replace(/\\\\/g, "\\")
+  if (!value.startsWith('"') || !value.endsWith('"')) return value
+  const body = value.slice(1, -1)
+  const bytes: number[] = []
+  for (let index = 0; index < body.length; index++) {
+    const char = body[index]
+    if (char !== "\\") {
+      bytes.push(...Buffer.from(char, "utf8"))
+      continue
+    }
+    const next = body[++index]
+    if (next === undefined) break
+    if (Object.hasOwn(ESCAPES, next)) {
+      bytes.push(...Buffer.from(ESCAPES[next], "utf8"))
+      continue
+    }
+    if (next >= "0" && next <= "7") {
+      let octal = next
+      while (octal.length < 3 && body[index + 1] >= "0" && body[index + 1] <= "7") octal += body[++index]
+      bytes.push(parseInt(octal, 8))
+      continue
+    }
+    bytes.push(...Buffer.from(next, "utf8"))
   }
-  return value
+  return Buffer.from(bytes).toString("utf8")
 }
 
 function stripPrefix(value: string | undefined, prefix: "a/" | "b/") {
