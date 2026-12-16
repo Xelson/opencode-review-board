@@ -6,7 +6,7 @@ const string = { type: "string" } as const
 const number = { type: "number" } as const
 const boolean = { type: "boolean" } as const
 
-const mode = { type: "string", enum: ["working", "branch"] } as const
+const mode = { type: "string", enum: ["working", "branch", "comments"] } as const
 const side = { type: "string", enum: ["additions", "deletions"] } as const
 const author = { type: "string", enum: ["user", "agent"] } as const
 
@@ -125,6 +125,6 @@ export const ReviewRpc = Rpc.define({
 })
 
 export type ReviewRpc = typeof ReviewRpc
-export type ReviewMode = "working" | "branch"
+export type ReviewMode = "working" | "branch" | "comments"
 export type ReviewSide = "additions" | "deletions"
 export type ReviewAuthor = "user" | "agent"

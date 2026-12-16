@@ -74,14 +74,30 @@ export default Plugin.define({
 
     const rpc = await ctx.rpc.register(ReviewRpc, {
       async load(input: any, context) {
+        const comments = input.mode === "comments"
         const snapshot = await loadReview({
           repo: input.repo ?? ctx.location.directory,
-          mode: input.mode as "working" | "branch" | undefined,
+          mode: comments ? "branch" : (input.mode as "working" | "branch" | undefined),
           base: input.base as string | undefined,
         })
         ensureWatch(snapshot.repo)
         const state = await loadState(store, snapshot.id)
-        return { snapshot, ...state }
+        if (!comments) return { snapshot, ...state }
+
+        // "With comments" reads the branch diff but shows the threads from both reviews:
+        // comments left while reviewing the working tree belong to the working review state.
+        const workingID = reviewID(snapshot.repo, "working")
+        const working = await loadState(store, workingID)
+        const threadReview: Record<string, string> = {}
+        for (const thread of state.threads) threadReview[thread.id] = snapshot.id
+        for (const thread of working.threads) threadReview[thread.id] = workingID
+        return {
+          snapshot: { ...snapshot, mode: "comments" as const },
+          threads: [...state.threads, ...working.threads],
+          viewed: state.viewed,
+          settings: state.settings,
+          threadReview,
+        }
       },
 
       async state(input: any) {

@@ -27,6 +27,8 @@ interface Loaded {
   threads: ReviewThread[]
   viewed: ReviewViewed
   settings: ReviewSettings
+  /** Which review state each thread lives in, set by the "comments" view. */
+  threadReview?: Record<string, string>
 }
 
 const CACHE_LIMIT = 8
@@ -43,7 +45,18 @@ function rememberLoaded(key: string, value: Loaded) {
 }
 
 function cacheKey(repo: string, mode: DiffMode, base: string) {
-  return `${repo}:${mode}:${mode === "branch" ? base : ""}`
+  return `${repo}:${mode}:${mode === "working" ? "" : base}`
+}
+
+/** The "comments" view has its own selection/scroll keys, separate from the branch review. */
+function viewKeyFor(mode: DiffMode, id: string | undefined) {
+  if (!id) return undefined
+  return mode === "comments" ? `${id}:comments` : id
+}
+
+function filesWithThreads(files: ParsedReviewFile[], threads: ReviewThread[]) {
+  const paths = new Set(threads.map((thread) => thread.file))
+  return files.filter((file) => paths.has(file.path))
 }
 
 function findLoaded(repos: string[], mode: DiffMode, base: string) {
@@ -66,7 +79,8 @@ export function ReviewPanel(props: ReviewPanelProps) {
   const modeStorageKey = () => `review-board:mode:${repo()}`
   const readMode = (): DiffMode => {
     try {
-      return localStorage.getItem(modeStorageKey()) === "working" ? "working" : "branch"
+      const value = localStorage.getItem(modeStorageKey())
+      return value === "working" || value === "comments" ? value : "branch"
     } catch {
       return "branch"
     }
@@ -96,9 +110,13 @@ export function ReviewPanel(props: ReviewPanelProps) {
     }
   }
 
+  const initialThreads = cached?.threads ?? []
+  const initialSelectionFiles =
+    mode() === "comments" ? filesWithThreads(initialFiles, initialThreads) : initialFiles
   const [snapshot, setSnapshot] = createSignal<ReviewSnapshot | undefined>(cached?.snapshot)
   const [files, setFiles] = createSignal<ParsedReviewFile[]>(initialFiles)
-  const [threads, setThreads] = createSignal<ReviewThread[]>(cached?.threads ?? [])
+  const [threads, setThreads] = createSignal<ReviewThread[]>(initialThreads)
+  const [threadReview, setThreadReview] = createSignal<Record<string, string>>(cached?.threadReview ?? {})
   const [viewed, setViewed] = createSignal<ReviewViewed>(cached?.viewed ?? {})
   const [settings, setSettings] = createSignal<ReviewSettings>(
     cached?.settings ?? {
@@ -109,14 +127,20 @@ export function ReviewPanel(props: ReviewPanelProps) {
     },
   )
   const [selected, setSelected] = createSignal<string | undefined>(
-    storedSelected(cached?.snapshot.id, initialFiles),
+    storedSelected(viewKeyFor(mode(), cached?.snapshot.id), initialSelectionFiles),
   )
   const [loading, setLoading] = createSignal(!cached)
   const [error, setError] = createSignal<string>()
   let unsubscribe: (() => void) | undefined
 
   const reviewID = () => snapshot()?.id
-  const scrollKey = () => (reviewID() ? `${reviewID()}${props.fullscreen ? ":fullscreen" : ""}` : undefined)
+  const viewKey = () => viewKeyFor(mode(), reviewID())
+  const scrollKey = () => (viewKey() ? `${viewKey()}${props.fullscreen ? ":fullscreen" : ""}` : undefined)
+  const workingReviewID = () => {
+    const current = snapshot()
+    return current ? `${current.repo}:working` : undefined
+  }
+  const threadOwner = (threadID: string) => threadReview()[threadID] ?? reviewID()
 
   const formatError = (cause: unknown) => {
     if (cause instanceof Error) return cause.message
@@ -147,23 +171,26 @@ export function ReviewPanel(props: ReviewPanelProps) {
     // One transaction: the tree, the diff and the selection must never observe a half-applied
     // snapshot (e.g. new files with the previous mode's viewed marks).
     const parsed = parseReviewFiles(value.snapshot.files)
+    const key = viewKeyFor(value.snapshot.mode, value.snapshot.id)
+    const selectable = value.snapshot.mode === "comments" ? filesWithThreads(parsed, value.threads) : parsed
     batch(() => {
       setError(undefined)
       setSnapshot(value.snapshot)
       setFiles(parsed)
       setThreads(value.threads)
+      setThreadReview(value.threadReview ?? {})
       setViewed(value.viewed)
       setSettings(value.settings)
       setSelected((current) => {
-        if (current && parsed.some((file) => file.path === current)) return current
-        return storedSelected(value.snapshot.id, parsed)
+        if (current && selectable.some((file) => file.path === current)) return current
+        return storedSelected(key, selectable)
       })
     })
   }
 
   const selectFile = (path: string) => {
     setSelected(path)
-    const id = reviewID()
+    const id = viewKey()
     if (!id) return
     try {
       localStorage.setItem(`review-board:selected:${id}`, path)
@@ -190,7 +217,7 @@ export function ReviewPanel(props: ReviewPanelProps) {
           value = (await rpc().load({
             repo,
             mode: requestedMode,
-            base: requestedMode === "branch" ? requestedBase || undefined : undefined,
+            base: requestedMode === "working" ? undefined : requestedBase || undefined,
           })) as Loaded
           loadedRepo = repo
           break
@@ -204,7 +231,11 @@ export function ReviewPanel(props: ReviewPanelProps) {
         apply(value)
         // The server fell back to the default base (the remembered one is gone or is this
         // branch's own remote), so forget the stale choice instead of showing it in the menu.
-        if (requestedMode === "branch" && requestedBase && value.snapshot.baseRef !== requestedBase) {
+        if (
+          (requestedMode === "branch" || requestedMode === "comments") &&
+          requestedBase &&
+          value.snapshot.baseRef !== requestedBase
+        ) {
           setBase("")
           try {
             localStorage.setItem(baseStorageKey(), "")
@@ -222,29 +253,61 @@ export function ReviewPanel(props: ReviewPanelProps) {
     const id = reviewID()
     if (!id) return
     try {
-      const value = (await rpc().state({ reviewID: id })) as {
-        threads: ReviewThread[]
-        viewed: ReviewViewed
-        settings: ReviewSettings
+      type State = { threads: ReviewThread[]; viewed: ReviewViewed; settings: ReviewSettings }
+      const current = mode()
+      const value = (await rpc().state({ reviewID: id })) as State
+      let nextThreads = value.threads
+      let nextThreadReview: Record<string, string> | undefined
+      if (current === "comments") {
+        const workingID = workingReviewID()
+        nextThreadReview = {}
+        for (const thread of value.threads) nextThreadReview[thread.id] = id
+        if (workingID) {
+          const working = (await rpc().state({ reviewID: workingID })) as State
+          for (const thread of working.threads) nextThreadReview[thread.id] = workingID
+          nextThreads = [...value.threads, ...working.threads]
+        }
       }
-      setThreads(value.threads)
-      setViewed(value.viewed)
-      setSettings(value.settings)
+      batch(() => {
+        setThreads(nextThreads)
+        setThreadReview(nextThreadReview ?? {})
+        setViewed(value.viewed)
+        setSettings(value.settings)
+      })
       const key = repoCandidates()
-        .map((repo) => cacheKey(repo, mode(), base()))
+        .map((repo) => cacheKey(repo, current, base()))
         .find((candidate) => loadedCache.has(candidate))
       if (key) {
         const cached = loadedCache.get(key)
-        if (cached) loadedCache.set(key, { ...cached, threads: value.threads, viewed: value.viewed, settings: value.settings })
+        if (cached) {
+          loadedCache.set(key, {
+            ...cached,
+            threads: nextThreads,
+            viewed: value.viewed,
+            settings: value.settings,
+            ...(nextThreadReview ? { threadReview: nextThreadReview } : {}),
+          })
+        }
       }
     } catch {}
+  }
+
+  const watchedReviewIDs = () => {
+    const ids = new Set<string>()
+    const id = reviewID()
+    if (id) ids.add(id)
+    if (mode() === "comments") {
+      const workingID = workingReviewID()
+      if (workingID) ids.add(workingID)
+    }
+    return ids
   }
 
   const subscribe = () => {
     unsubscribe?.()
     try {
       unsubscribe = rpc().events.on("changed", (event) => {
-        if (event.data.reviewID !== reviewID()) return
+        if (!watchedReviewIDs().has(String(event.data.reviewID))) return
         if (event.data.files) void load({ silent: true })
         else void refreshState()
       })
@@ -377,13 +440,15 @@ export function ReviewPanel(props: ReviewPanelProps) {
       })
       .then((value) => {
         const thread = (value as { thread?: ReviewThread }).thread
-        if (thread) setThreads((current) => [...current, thread])
+        if (!thread) return
+        setThreads((current) => [...current, thread])
+        setThreadReview((current) => ({ ...current, [thread.id]: id }))
       })
       .catch((cause) => setError(formatError(cause)))
   }
 
   const reply = (threadID: string, text: string) => {
-    const id = reviewID()
+    const id = threadOwner(threadID)
     if (!id) return
     setThreads((current) =>
       current.map((thread) =>
@@ -403,7 +468,7 @@ export function ReviewPanel(props: ReviewPanelProps) {
   }
 
   const resolve = (threadID: string) => {
-    const id = reviewID()
+    const id = threadOwner(threadID)
     if (!id) return
     setThreads((current) =>
       current.map((thread) =>
@@ -416,14 +481,14 @@ export function ReviewPanel(props: ReviewPanelProps) {
   }
 
   const deleteThread = (threadID: string) => {
-    const id = reviewID()
+    const id = threadOwner(threadID)
     if (!id) return
     setThreads((current) => current.filter((thread) => thread.id !== threadID))
     void rpc().threadDelete({ reviewID: id, threadID }).catch(() => {})
   }
 
   const reopen = (threadID: string) => {
-    const id = reviewID()
+    const id = threadOwner(threadID)
     if (!id) return
     setThreads((current) =>
       current.map((thread) =>
@@ -444,7 +509,7 @@ export function ReviewPanel(props: ReviewPanelProps) {
       loading={loading()}
       error={error()}
       storageKey={scrollKey()}
-      stateKey={reviewID()}
+      stateKey={viewKey()}
       theme={props.ctx.appearance.mode()}
       ui={props.ctx.ui as unknown as ReviewUi}
       onRefresh={() => void load()}

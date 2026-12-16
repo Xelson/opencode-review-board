@@ -126,6 +126,11 @@ review feedback without having to call a tool first.
 
 - **Working tree** — only uncommitted changes: `git diff HEAD` plus untracked text files up to 2 MB.
 - **Branch changes** — the branch with the working tree folded in: `git diff $(git merge-base <base>)` plus untracked files. Committed and uncommitted changes are both visible.
+- **Commented files** — the branch diff narrowed to the files that have review comments. The
+  tree splits them into **Unresolved** and **Resolved** sections, the stream lists unresolved
+  files first and tags each header with its state, and every viewed affordance is hidden.
+  Comments from both the branch and the working-tree reviews are included; a file whose diff
+  has disappeared is still listed and shows its threads on their own.
 
 Branch mode defaults to `origin/HEAD`. The base menu lists the default branch first, then the
 branches whose commits are already contained in this branch (nearest first), and puts unrelated

@@ -2,14 +2,16 @@ import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "so
 import type {
   DiffMode,
   ParsedReviewFile,
+  ReviewFile,
   ReviewSettings,
   ReviewSnapshot,
   ReviewThread,
   ReviewViewed,
   ReviewSide,
 } from "../core/types"
-import { DiffStream, type CommentDraft } from "./DiffStream"
+import { DiffStream, MissingFileThreads, type CommentDraft } from "./DiffStream"
 import { orderReviewFiles } from "../core/order"
+import { commentStates } from "../core/comments"
 import { TreePanel } from "./TreePanel"
 import { fallbackUi, type ReviewUi } from "./ui"
 
@@ -94,22 +96,84 @@ export function ReviewBoard(props: ReviewBoardProps) {
   const [sidebarOpen, setSidebarOpen] = createSignal(true)
   const [collapsed, setCollapsed] = createSignal<Record<string, boolean>>({})
 
+  const commentsView = () => props.snapshot?.mode === "comments"
+  const commentsByFile = createMemo(() => commentStates(props.threads))
+
+  // "Commented files" is a view over the branch review: files with threads, including files
+  // whose comment outlived the diff (the path is kept so the threads stay reachable).
+  const commentedFiles = createMemo<ReviewFile[]>(() => {
+    const states = commentsByFile()
+    const known = new Set(props.files.map((file) => file.path))
+    const files: ReviewFile[] = props.files.filter((file) => states.has(file.path))
+    for (const path of states.keys()) {
+      if (known.has(path)) continue
+      files.push({ id: path, path, status: "modified", additions: 0, deletions: 0, patch: "", viewedKey: "" })
+    }
+    return files.sort((a, b) => a.path.localeCompare(b.path))
+  })
+
+  const displayFiles = createMemo<ReviewFile[]>(() => (commentsView() ? commentedFiles() : props.files))
+
   const stats = createMemo(() => {
-    const files = props.files
+    const files = displayFiles()
+    let unresolvedFiles = 0
+    let resolvedFiles = 0
+    if (commentsView()) {
+      const states = commentsByFile()
+      for (const file of files) {
+        const state = states.get(file.path)
+        if (!state) continue
+        if (state.unresolved > 0) unresolvedFiles++
+        else resolvedFiles++
+      }
+    }
     return {
       files: files.length,
       additions: files.reduce((sum, file) => sum + file.additions, 0),
       deletions: files.reduce((sum, file) => sum + file.deletions, 0),
       viewed: files.filter((file) => props.viewed[file.path] === file.viewedKey).length,
       open: props.threads.filter((thread) => thread.status === "open").length,
+      unresolvedFiles,
+      resolvedFiles,
     }
   })
 
   // The tree groups viewed files at the top, but the diff stream keeps a stable path order.
   // Reordering an item under the reader jumps the viewport and corrupts CodeView's scroll anchor.
-  const orderedFiles = createMemo(() =>
-    orderReviewFiles(props.files, props.viewed, props.settings.treeView, false),
+  const orderedFiles = createMemo(() => {
+    const files = props.files
+    if (!commentsView()) return orderReviewFiles(files, props.viewed, props.settings.treeView, false)
+    // In the comments view the stream follows the tree: unresolved files first, then resolved.
+    const states = commentsByFile()
+    const unresolved: ParsedReviewFile[] = []
+    const resolved: ParsedReviewFile[] = []
+    for (const file of files) {
+      const state = states.get(file.path)
+      if (!state) continue
+      if (state.unresolved > 0) unresolved.push(file)
+      else resolved.push(file)
+    }
+    return [
+      ...orderReviewFiles(unresolved, {}, props.settings.treeView, false),
+      ...orderReviewFiles(resolved, {}, props.settings.treeView, false),
+    ]
+  })
+
+  const selectedThreads = createMemo(() =>
+    props.threads.filter((thread) => thread.file === props.selected),
   )
+  const selectedOrphan = () =>
+    commentsView() &&
+    !!props.selected &&
+    !props.files.some((file) => file.path === props.selected) &&
+    selectedThreads().length > 0
+
+  createEffect(() => {
+    if (!commentsView()) return
+    const files = displayFiles()
+    if (!files.length) return
+    if (!props.selected || !files.some((file) => file.path === props.selected)) props.onSelect(files[0]!.path)
+  })
 
   createEffect(() => {
     if (!baseMenuOpen()) return
@@ -133,7 +197,8 @@ export function ReviewBoard(props: ReviewBoardProps) {
   const isCollapsed = (path: string) => {
     const file = props.files.find((item) => item.path === path)
     if (!file) return false
-    return collapsed()[path] ?? isViewed(file)
+    // Viewed files fold by default; the comments view has no viewed state, so it starts open.
+    return collapsed()[path] ?? (commentsView() ? false : isViewed(file))
   }
 
   const toggleCollapsed = (path: string) => {
@@ -215,13 +280,14 @@ export function ReviewBoard(props: ReviewBoardProps) {
             options={[
               { value: "working", label: "Working tree" },
               { value: "branch", label: "Branch changes" },
+              { value: "comments", label: "Commented files" },
             ]}
             onChange={(value) => props.onModeChange(value as DiffMode)}
           />
           <Show when={props.snapshot}>
             {(snapshot) => (
               <>
-                <Show when={snapshot().mode === "branch" && !!snapshot().baseOptions?.length}>
+                <Show when={snapshot().mode !== "working" && !!snapshot().baseOptions?.length}>
                   <div class="rb-base" ref={baseMenuRef}>
                     <button
                       type="button"
@@ -271,8 +337,8 @@ export function ReviewBoard(props: ReviewBoardProps) {
                     </Show>
                   </div>
                 </Show>
-                <div class="rb-mode-meta" title={snapshot().mode === "branch" ? `${snapshot().base}..${snapshot().head}` : undefined}>
-                  {snapshot().mode === "branch" ? (
+                <div class="rb-mode-meta" title={snapshot().mode !== "working" ? `${snapshot().base}..${snapshot().head}` : undefined}>
+                  {snapshot().mode !== "working" ? (
                     <>
                       <span class="rb-base-arrow">←</span>
                       <span>{snapshot().head.slice(0, 8)}</span>
@@ -294,9 +360,15 @@ export function ReviewBoard(props: ReviewBoardProps) {
           <span>{stats().files} files</span>
           <span class="rb-add">+{stats().additions}</span>
           <span class="rb-del">-{stats().deletions}</span>
-          <span>{stats().viewed} viewed</span>
-          <Show when={stats().open}>
-            <span>{stats().open} open</span>
+          <Show when={!commentsView()}>
+            <span>{stats().viewed} viewed</span>
+            <Show when={stats().open}>
+              <span>{stats().open} open</span>
+            </Show>
+          </Show>
+          <Show when={commentsView()}>
+            <span>{stats().unresolvedFiles} unresolved</span>
+            <span>{stats().resolvedFiles} resolved</span>
           </Show>
         </div>
         <div class="rb-toolbar-actions">
@@ -336,7 +408,9 @@ export function ReviewBoard(props: ReviewBoardProps) {
         <Show when={sidebarOpen()}>
           <aside class="rb-sidebar" style={{ width: `${sidebarWidth()}px` }}>
           <TreePanel
-            files={props.files}
+            files={displayFiles()}
+            threads={props.threads}
+            commentsView={commentsView()}
             viewed={props.viewed}
             selected={props.selected}
             view={props.settings.treeView}
@@ -376,33 +450,53 @@ export function ReviewBoard(props: ReviewBoardProps) {
               }
             >
               <Show
-                when={props.files.length}
-                fallback={<div class="rb-state">No changes in this mode.</div>}
+                when={displayFiles().length}
+                fallback={
+                  <div class="rb-state">
+                    {commentsView() ? "No comments in this review yet." : "No changes in this mode."}
+                  </div>
+                }
               >
-                {/* A different review (mode or base) gets a fresh stream: reusing CodeView
-                    across two diffs keeps the old scroll anchor and height, which makes the
-                    viewport fight the new layout. */}
-                <Show when={props.storageKey ?? "review"} keyed>
-                  {(key) => (
-                    <DiffStream
-                      files={orderedFiles()}
-                      threads={props.threads}
-                      viewed={props.viewed}
-                      selected={props.selected}
-                      wrap={props.settings.wrap}
-                      storageKey={key}
-                      theme={props.theme}
-                      onSelectFile={props.onSelect}
-                      onToggleViewed={toggleViewed}
-                      isCollapsed={isCollapsed}
-                      onToggleCollapsed={toggleCollapsed}
-                      onStartComment={startComment}
+                <Show
+                  when={!selectedOrphan()}
+                  fallback={
+                    <MissingFileThreads
+                      file={props.selected ?? ""}
+                      threads={selectedThreads()}
+                      unresolved={(commentsByFile().get(props.selected ?? "")?.unresolved ?? 0) > 0}
                       onReply={props.onReply}
                       onResolve={props.onResolve}
                       onReopen={props.onReopen}
-                      onDeleteThread={props.onDeleteThread}
+                      onDelete={props.onDeleteThread}
                     />
-                  )}
+                  }
+                >
+                  {/* A different review (mode or base) gets a fresh stream: reusing CodeView
+                      across two diffs keeps the old scroll anchor and height, which makes the
+                      viewport fight the new layout. */}
+                  <Show when={props.storageKey ?? "review"} keyed>
+                    {(key) => (
+                      <DiffStream
+                        files={orderedFiles()}
+                        threads={props.threads}
+                        viewed={props.viewed}
+                        selected={props.files.some((file) => file.path === props.selected) ? props.selected : undefined}
+                        wrap={props.settings.wrap}
+                        storageKey={key}
+                        theme={props.theme}
+                        commentsView={commentsView()}
+                        onSelectFile={props.onSelect}
+                        onToggleViewed={toggleViewed}
+                        isCollapsed={isCollapsed}
+                        onToggleCollapsed={toggleCollapsed}
+                        onStartComment={startComment}
+                        onReply={props.onReply}
+                        onResolve={props.onResolve}
+                        onReopen={props.onReopen}
+                        onDeleteThread={props.onDeleteThread}
+                      />
+                    )}
+                  </Show>
                 </Show>
               </Show>
             </Show>
@@ -481,18 +575,20 @@ export function ReviewBoard(props: ReviewBoardProps) {
               onChange={(value) => props.onSettingsChange({ treeDensity: value })}
             />
           </div>
-          <div class="rb-settings-row">
-            <div>
-              <div>Group viewed files</div>
-              <div class="rb-settings-hint">Show viewed and unviewed files as separate sections.</div>
+          <Show when={!commentsView()}>
+            <div class="rb-settings-row">
+              <div>
+                <div>Group viewed files</div>
+                <div class="rb-settings-hint">Show viewed and unviewed files as separate sections.</div>
+              </div>
+              <UI.Switch
+                label="Group viewed files"
+                hideLabel
+                checked={props.settings.groupViewed}
+                onChange={(checked) => props.onSettingsChange({ groupViewed: checked })}
+              />
             </div>
-            <UI.Switch
-              label="Group viewed files"
-              hideLabel
-              checked={props.settings.groupViewed}
-              onChange={(checked) => props.onSettingsChange({ groupViewed: checked })}
-            />
-          </div>
+          </Show>
           <div class="rb-settings-row">
             <div>
               <div>Wrap long lines</div>

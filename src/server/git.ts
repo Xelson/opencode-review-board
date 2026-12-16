@@ -345,7 +345,8 @@ export async function loadReview(input: {
   base?: string
 }): Promise<ReviewSnapshot> {
   const repo = await resolveRepo(input.repo)
-  const mode: DiffMode = input.mode === "branch" ? "branch" : "working"
+  // "comments" is a presentation of the branch diff, not a git mode of its own.
+  const mode: DiffMode = input.mode === "working" ? "working" : "branch"
   const head = (await git(repo, ["rev-parse", "HEAD"])).trim()
 
   let base = head

@@ -22,6 +22,8 @@ interface DiffStreamProps {
   wrap: boolean
   storageKey?: string
   theme?: "light" | "dark" | "system"
+  /** "Commented files" view: no viewed checkbox, headers carry the unresolved/resolved state. */
+  commentsView?: boolean
   onSelectFile(path: string): void
   onToggleViewed(path: string): void
   isCollapsed(path: string): boolean
@@ -157,6 +159,51 @@ const DIFF_CSS = `
   flex: none;
   opacity: .7;
 }
+.rb-file-group {
+  flex: none;
+  padding: 1px 5px;
+  border: 1px solid currentColor;
+  border-radius: 3px;
+  font-family: var(--font-family-sans, ui-sans-serif, system-ui, sans-serif);
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.rb-file-group[data-group="unresolved"] { color: var(--rb-accent, var(--color-v2-text-text-accent, #8ab4f8)); }
+.rb-file-group[data-group="resolved"] { color: var(--rb-faint, #6f6f78); }
+.rb-missing-file {
+  overflow: auto;
+  height: 100%;
+  padding: 10px 12px 18px;
+  background: var(--rb-bg, var(--color-v2-background-bg-base, #0f0f10));
+  color: var(--rb-fg, var(--color-v2-text-text-base, #e6e6e6));
+  font-family: var(--font-family-sans, ui-sans-serif, system-ui, sans-serif);
+}
+.rb-missing-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 4px 2px 10px;
+  font-size: 12px;
+  font-weight: 500;
+}
+.rb-missing-head .rb-path {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+}
+.rb-missing-note {
+  flex: none;
+  color: var(--rb-faint, #6f6f78);
+  font-size: 10px;
+}
+.rb-missing-threads { display: flex; flex-direction: column; gap: 6px; }
+.rb-missing-threads .rb-thread { margin: 0; }
 .rb-thread {
   margin: 6px 8px 8px 54px;
   border: 1px solid var(--rb-border, var(--color-v2-border-border-base, #343434));
@@ -452,6 +499,7 @@ export function DiffStream(props: DiffStreamProps) {
         props.threads,
         () => props.onToggleViewed(file.path),
         () => props.onToggleCollapsed(file.path),
+        props.commentsView === true,
       )
     },
     onPostRender() {},
@@ -575,6 +623,48 @@ export function DiffStream(props: DiffStreamProps) {
   )
 }
 
+/**
+ * A comment whose file is not part of the current diff anymore. There is no patch to attach the
+ * thread to, so the comments view shows the threads on their own instead of dropping them.
+ */
+export function MissingFileThreads(props: {
+  file: string
+  threads: ReviewThread[]
+  unresolved: boolean
+  onReply(threadID: string, text: string): void
+  onResolve(threadID: string): void
+  onReopen(threadID: string): void
+  onDelete(threadID: string): void
+}) {
+  let host!: HTMLDivElement
+  const callbacks: ThreadCallbacks = {
+    onReply: (threadID, text) => props.onReply(threadID, text),
+    onResolve: (threadID) => props.onResolve(threadID),
+    onReopen: (threadID) => props.onReopen(threadID),
+    onDelete: (threadID) => props.onDelete(threadID),
+  }
+
+  onMount(() => ensureStyles())
+  createEffect(() => {
+    host.replaceChildren(...props.threads.map((thread) => renderThread(thread, callbacks)))
+  })
+
+  return (
+    <div class="rb-missing-file">
+      <div class="rb-missing-head">
+        <span class="rb-file-group" data-group={props.unresolved ? "unresolved" : "resolved"}>
+          {props.unresolved ? "Unresolved" : "Resolved"}
+        </span>
+        <span class="rb-path" title={props.file}>
+          {props.file}
+        </span>
+        <span class="rb-missing-note">not in the current diff</span>
+      </div>
+      <div class="rb-missing-threads" ref={host} />
+    </div>
+  )
+}
+
 function renderHeader(
   file: ParsedReviewFile,
   viewed: boolean,
@@ -583,6 +673,7 @@ function renderHeader(
   threads: ReviewThread[],
   onToggle: () => void,
   onToggleCollapsed: () => void,
+  commentsView = false,
 ) {
   const root = document.createElement("div")
   root.className = "rb-file-header"
@@ -602,17 +693,19 @@ function renderHeader(
   })
   root.append(collapse)
 
-  const check = document.createElement("button")
-  check.type = "button"
-  check.className = "rb-viewed"
-  check.dataset.viewed = String(viewed)
-  check.title = viewed ? "Mark unviewed" : "Mark viewed"
-  check.textContent = viewed ? "✓" : ""
-  check.addEventListener("click", (event) => {
-    event.stopPropagation()
-    onToggle()
-  })
-  root.append(check)
+  if (!commentsView) {
+    const check = document.createElement("button")
+    check.type = "button"
+    check.className = "rb-viewed"
+    check.dataset.viewed = String(viewed)
+    check.title = viewed ? "Mark unviewed" : "Mark viewed"
+    check.textContent = viewed ? "✓" : ""
+    check.addEventListener("click", (event) => {
+      event.stopPropagation()
+      onToggle()
+    })
+    root.append(check)
+  }
 
   const path = document.createElement("span")
   path.className = "rb-path"
@@ -625,6 +718,16 @@ function renderHeader(
     prev.className = "rb-prev"
     prev.textContent = `← ${file.prevPath}`
     root.append(prev)
+  }
+
+  if (commentsView) {
+    const fileThreads = threads.filter((thread) => thread.file === file.path)
+    const unresolved = fileThreads.some((thread) => thread.status !== "resolved")
+    const group = document.createElement("span")
+    group.className = "rb-file-group"
+    group.dataset.group = unresolved ? "unresolved" : "resolved"
+    group.textContent = unresolved ? "Unresolved" : "Resolved"
+    root.append(group)
   }
 
   const stats = document.createElement("span")

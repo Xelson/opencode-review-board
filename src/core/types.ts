@@ -1,6 +1,10 @@
 import type { FileDiffMetadata } from "@pierre/diffs"
 
-export type DiffMode = "working" | "branch"
+/**
+ * "comments" is a view of the branch review: the branch diff narrowed to files that have
+ * comments, with the threads from both the branch and the working-tree reviews.
+ */
+export type DiffMode = "working" | "branch" | "comments"
 
 export type FileStatus = "added" | "deleted" | "modified" | "renamed"
 

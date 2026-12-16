@@ -43,6 +43,8 @@ function App() {
   const [snapshot, setSnapshot] = createSignal<ReviewSnapshot>()
   const [files, setFiles] = createSignal<ParsedReviewFile[]>([])
   const [threads, setThreads] = createSignal<ReviewThread[]>([])
+  const [threadReview, setThreadReview] = createSignal<Record<string, string>>({})
+  const [workingID, setWorkingID] = createSignal<string>()
   const [viewed, setViewed] = createSignal<ReviewViewed>({})
   const [hydrated, setHydrated] = createSignal(false)
   const [settings, setSettings] = createSignal<ReviewSettings>(readJSON(settingsKey, DEFAULT_SETTINGS))
@@ -62,6 +64,8 @@ function App() {
     files: ParsedReviewFile[]
     threads: ReviewThread[]
     viewed: ReviewViewed
+    threadReview?: Record<string, string>
+    workingID?: string
   }
 
   // Mirrors the panel: switching modes reuses the last snapshot for that mode instead of
@@ -71,13 +75,18 @@ function App() {
   let loadSeq = 0
 
   const applyLoaded = (value: Loaded) => {
+    const comments = value.snapshot.mode === "comments"
+    const withThreads = new Set(value.threads.map((thread) => thread.file))
+    const selectable = comments ? value.files.filter((file) => withThreads.has(file.path)) : value.files
     batch(() => {
       setSnapshot(value.snapshot)
       setFiles(value.files)
       setThreads(value.threads)
+      setThreadReview(value.threadReview ?? {})
+      setWorkingID(value.workingID)
       setViewed(value.viewed)
       setSelected((current) =>
-        current && value.files.some((file) => file.path === current) ? current : value.files[0]?.path,
+        current && selectable.some((file) => file.path === current) ? current : selectable[0]?.path,
       )
       setHydrated(true)
     })
@@ -94,7 +103,8 @@ function App() {
       setError(undefined)
     }
     try {
-      const query = new URLSearchParams({ mode: requestedMode })
+      const comments = requestedMode === "comments"
+      const query = new URLSearchParams({ mode: comments ? "branch" : requestedMode })
       if (repo) query.set("repo", repo)
       if (requestedBase) query.set("base", requestedBase)
       const response = await fetch(`/api/review?${query}`)
@@ -102,11 +112,29 @@ function App() {
       if (!response.ok) throw new Error(body.error ?? response.statusText)
       const next = body as ReviewSnapshot
       const saved = readJSON<{ threads?: ReviewThread[]; viewed?: ReviewViewed }>(`review-board.data.${next.id}`, {})
-      const value: Loaded = {
-        snapshot: next,
-        files: parseReviewFiles(next.files),
-        threads: saved.threads ?? [],
-        viewed: saved.viewed ?? {},
+      let value: Loaded
+      if (comments) {
+        // Mirrors the panel: the branch diff, with threads from both review states.
+        const working = `${next.repo}:working`
+        const workingSaved = readJSON<{ threads?: ReviewThread[] }>(`review-board.data.${working}`, {})
+        const owners: Record<string, string> = {}
+        for (const thread of saved.threads ?? []) owners[thread.id] = next.id
+        for (const thread of workingSaved.threads ?? []) owners[thread.id] = working
+        value = {
+          snapshot: { ...next, mode: "comments" },
+          files: parseReviewFiles(next.files),
+          threads: [...(saved.threads ?? []), ...(workingSaved.threads ?? [])],
+          viewed: saved.viewed ?? {},
+          threadReview: owners,
+          workingID: working,
+        }
+      } else {
+        value = {
+          snapshot: next,
+          files: parseReviewFiles(next.files),
+          threads: saved.threads ?? [],
+          viewed: saved.viewed ?? {},
+        }
       }
       cache.set(cacheKey(requestedMode, requestedBase), value)
       if (seq === loadSeq) applyLoaded(value)
@@ -118,8 +146,22 @@ function App() {
   }
 
   const save = () => {
-    if (!snapshot()) return
-    writeJSON(`review-board.data.${snapshot()!.id}`, { threads: threads(), viewed: viewed() })
+    const snap = snapshot()
+    if (!snap) return
+    if (snap.mode === "comments") {
+      const owners = threadReview()
+      const working = workingID()
+      const branchThreads = threads().filter((thread) => (owners[thread.id] ?? snap.id) === snap.id)
+      const workingThreads = threads().filter((thread) => !!working && owners[thread.id] === working)
+      const branchSaved = readJSON<{ threads?: ReviewThread[]; viewed?: ReviewViewed }>(`review-board.data.${snap.id}`, {})
+      writeJSON(`review-board.data.${snap.id}`, { ...branchSaved, threads: branchThreads, viewed: viewed() })
+      if (working) {
+        const workingSaved = readJSON<{ threads?: ReviewThread[]; viewed?: ReviewViewed }>(`review-board.data.${working}`, {})
+        writeJSON(`review-board.data.${working}`, { ...workingSaved, threads: workingThreads })
+      }
+      return
+    }
+    writeJSON(`review-board.data.${snap.id}`, { threads: threads(), viewed: viewed() })
   }
 
   createEffect(() => {
@@ -245,6 +287,12 @@ function App() {
     )
   }
 
+  const viewKey = () => {
+    const snap = snapshot()
+    if (!snap) return undefined
+    return snap.mode === "comments" ? `${snap.id}:comments` : snap.id
+  }
+
   return (
     <div class="rb-root rb-standalone">
       <div class="rb-standalone-bar">
@@ -276,8 +324,8 @@ function App() {
           onBaseChange={changeBase}
           loading={loading()}
           error={error()}
-          storageKey={snapshot()?.id}
-          stateKey={snapshot()?.id}
+          storageKey={viewKey()}
+          stateKey={viewKey()}
           theme={theme()}
           ui={demoUi}
           onRefresh={() => void load()}

@@ -1,9 +1,13 @@
 import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js"
-import type { ParsedReviewFile, ReviewViewed, TreeDensity, TreeView } from "../core/types"
+import type { ReviewFile, ReviewThread, ReviewViewed, TreeDensity, TreeView } from "../core/types"
+import { commentStates } from "../core/comments"
 import { fallbackUi, type ReviewUi } from "./ui"
 
 interface TreePanelProps {
-  files: ParsedReviewFile[]
+  files: ReviewFile[]
+  threads?: ReviewThread[]
+  /** "With comments" view: group by unresolved/resolved and hide every viewed affordance. */
+  commentsView?: boolean
   viewed: ReviewViewed
   selected?: string
   view: TreeView
@@ -25,7 +29,7 @@ interface FileGroup {
   title?: string
   count?: number
   collapsed?: boolean
-  files: ParsedReviewFile[]
+  files: ReviewFile[]
 }
 
 const DENSITY = {
@@ -84,7 +88,33 @@ export function TreePanel(props: TreePanelProps) {
 
   const groups = createMemo<FileGroup[]>(() => {
     const files = filtered()
-    const isViewed = (file: ParsedReviewFile) => props.viewed[file.path] === file.viewedKey
+    if (props.commentsView) {
+      const states = commentStates(props.threads ?? [])
+      const unresolved = files.filter((file) => (states.get(file.path)?.unresolved ?? 0) > 0)
+      const resolved = files.filter((file) => {
+        const state = states.get(file.path)
+        return !!state && state.unresolved === 0 && state.resolved > 0
+      })
+      const sections: FileGroup[] = []
+      if (unresolved.length)
+        sections.push({
+          key: "unresolved",
+          title: "Unresolved",
+          count: unresolved.length,
+          collapsed: collapsed().unresolved,
+          files: collapsed().unresolved ? [] : unresolved,
+        })
+      if (resolved.length)
+        sections.push({
+          key: "resolved",
+          title: "Resolved",
+          count: resolved.length,
+          collapsed: collapsed().resolved,
+          files: collapsed().resolved ? [] : resolved,
+        })
+      return sections
+    }
+    const isViewed = (file: ReviewFile) => props.viewed[file.path] === file.viewedKey
     if (query().trim() || !props.groupViewed) return [{ files }]
     const open = files.filter((file) => !isViewed(file))
     const done = files.filter(isViewed)
@@ -126,32 +156,34 @@ export function TreePanel(props: TreePanelProps) {
           </Show>
         </div>
         <div class="rb-tree-toolbar-actions">
-          <Show when={props.groupViewed && !query().trim()}>
-            <UI.Tooltip value={collapsed().viewed ? "Show viewed files" : "Hide viewed files"}>
+          <Show when={!props.commentsView}>
+            <Show when={props.groupViewed && !query().trim()}>
+              <UI.Tooltip value={collapsed().viewed ? "Show viewed files" : "Hide viewed files"}>
+                <UI.IconButton
+                  icon={collapsed().viewed ? "outline-eye" : "outline-eye-slash"}
+                  size="small"
+                  label={collapsed().viewed ? "Show viewed files" : "Hide viewed files"}
+                  onClick={() => setCollapsed((value) => ({ ...value, viewed: !value.viewed }))}
+                />
+              </UI.Tooltip>
+            </Show>
+            <UI.Tooltip value="Mark all files as viewed">
               <UI.IconButton
-                icon={collapsed().viewed ? "outline-eye" : "outline-eye-slash"}
+                icon="checklist"
                 size="small"
-                label={collapsed().viewed ? "Show viewed files" : "Hide viewed files"}
-                onClick={() => setCollapsed((value) => ({ ...value, viewed: !value.viewed }))}
+                label="Mark all files as viewed"
+                onClick={props.onMarkAllViewed}
+              />
+            </UI.Tooltip>
+            <UI.Tooltip value="Clear all viewed marks">
+              <UI.IconButton
+                icon="circle-x"
+                size="small"
+                label="Clear all viewed marks"
+                onClick={props.onUnmarkAllViewed}
               />
             </UI.Tooltip>
           </Show>
-          <UI.Tooltip value="Mark all files as viewed">
-            <UI.IconButton
-              icon="checklist"
-              size="small"
-              label="Mark all files as viewed"
-              onClick={props.onMarkAllViewed}
-            />
-          </UI.Tooltip>
-          <UI.Tooltip value="Clear all viewed marks">
-            <UI.IconButton
-              icon="circle-x"
-              size="small"
-              label="Clear all viewed marks"
-              onClick={props.onUnmarkAllViewed}
-            />
-          </UI.Tooltip>
         </div>
       </div>
 
@@ -164,22 +196,24 @@ export function TreePanel(props: TreePanelProps) {
           aria-label="Filter files"
           onInput={(event) => setQuery(event.currentTarget.value)}
         />
-        <div
-          class="rb-tree-progress"
-          role="progressbar"
-          aria-label="Files viewed"
-          aria-valuemin={0}
-          aria-valuemax={Math.max(1, props.files.length)}
-          aria-valuenow={viewedCount()}
-          title={`${viewedCount()} of ${props.files.length} files viewed`}
-        >
-          <div class="rb-tree-progress-track">
-            <div class="rb-tree-progress-fill" style={{ width: `${viewedPercent()}%` }} />
+        <Show when={!props.commentsView}>
+          <div
+            class="rb-tree-progress"
+            role="progressbar"
+            aria-label="Files viewed"
+            aria-valuemin={0}
+            aria-valuemax={Math.max(1, props.files.length)}
+            aria-valuenow={viewedCount()}
+            title={`${viewedCount()} of ${props.files.length} files viewed`}
+          >
+            <div class="rb-tree-progress-track">
+              <div class="rb-tree-progress-fill" style={{ width: `${viewedPercent()}%` }} />
+            </div>
+            <span class="rb-tree-progress-label">
+              {viewedCount()} / {props.files.length}
+            </span>
           </div>
-          <span class="rb-tree-progress-label">
-            {viewedCount()} / {props.files.length}
-          </span>
-        </div>
+        </Show>
       </div>
 
       <div class="rb-tree-sections">
@@ -188,6 +222,7 @@ export function TreePanel(props: TreePanelProps) {
           fallback={
             <FlatFiles
               groups={groups()}
+              commentsView={props.commentsView}
               viewed={props.viewed}
               selected={props.selected}
               density={props.density}
@@ -200,6 +235,7 @@ export function TreePanel(props: TreePanelProps) {
         >
           <PathFiles
             groups={groups()}
+            commentsView={props.commentsView}
             viewed={props.viewed}
             selected={props.selected}
             density={props.density}
@@ -410,7 +446,7 @@ function VirtualList(props: VirtualProps) {
   )
 }
 
-function statusLabel(status: ParsedReviewFile["status"]) {
+function statusLabel(status: ReviewFile["status"]) {
   if (status === "added") return "A"
   if (status === "deleted") return "D"
   if (status === "renamed") return "R"
@@ -481,6 +517,7 @@ function ViewedCheck(props: {
 
 function FlatFiles(props: {
   groups: FileGroup[]
+  commentsView?: boolean
   viewed: ReviewViewed
   selected?: string
   density: TreeDensity
@@ -497,7 +534,7 @@ function FlatFiles(props: {
   })
   const rows = createMemo(() => {
     version()
-    const result: ({ kind: "section"; group: FileGroup } | { kind: "file"; file: ParsedReviewFile })[] = []
+    const result: ({ kind: "section"; group: FileGroup } | { kind: "file"; file: ReviewFile })[] = []
     for (const group of props.groups) {
       if (group.title) result.push({ kind: "section", group })
       for (const file of group.files) result.push({ kind: "file", file })
@@ -531,7 +568,9 @@ function FlatFiles(props: {
             class={`rb-flat-row ${file.path === props.selected ? "rb-flat-selected" : ""}`}
             onClick={() => props.onSelect(file.path)}
           >
-            <span class={`rb-status rb-status-${file.status}`}>{statusLabel(file.status)}</span>
+            <Show when={file.patch !== ""}>
+              <span class={`rb-status rb-status-${file.status}`}>{statusLabel(file.status)}</span>
+            </Show>
             <span class="rb-flat-path" title={file.path}>
               <span class="rb-flat-dir">{path().dir}</span>
               <span class="rb-flat-name">{path().name}</span>
@@ -540,11 +579,13 @@ function FlatFiles(props: {
               <span class="rb-add">+{file.additions}</span>
               <span class="rb-del">-{file.deletions}</span>
             </span>
-            <ViewedCheck
-              state={viewed() ? "checked" : "unchecked"}
-              label={viewed() ? "Mark unviewed" : "Mark viewed"}
-              onToggle={() => props.onToggleViewed(file.path)}
-            />
+            <Show when={!props.commentsView}>
+              <ViewedCheck
+                state={viewed() ? "checked" : "unchecked"}
+                label={viewed() ? "Mark unviewed" : "Mark viewed"}
+                onToggle={() => props.onToggleViewed(file.path)}
+              />
+            </Show>
           </div>
         )
       }}
@@ -557,12 +598,12 @@ interface TreeNode {
   path: string
   name: string
   depth: number
-  file?: ParsedReviewFile
-  files: ParsedReviewFile[]
+  file?: ReviewFile
+  files: ReviewFile[]
   children: TreeNode[]
 }
 
-function buildTree(files: ParsedReviewFile[]) {
+function buildTree(files: ReviewFile[]) {
   const roots: TreeNode[] = []
   const folders = new Map<string, TreeNode>()
 
@@ -595,7 +636,7 @@ function buildTree(files: ParsedReviewFile[]) {
     nodes.forEach((node) => sort(node.children))
   }
   sort(roots)
-  const collect = (node: TreeNode): ParsedReviewFile[] => {
+  const collect = (node: TreeNode): ReviewFile[] => {
     if (node.kind === "file") return node.files
     node.files = node.children.flatMap(collect)
     return node.files
@@ -606,6 +647,7 @@ function buildTree(files: ParsedReviewFile[]) {
 
 function PathFiles(props: {
   groups: FileGroup[]
+  commentsView?: boolean
   viewed: ReviewViewed
   selected?: string
   density: TreeDensity
@@ -614,7 +656,7 @@ function PathFiles(props: {
   onToggleViewed(path: string): void
   onSetViewed(paths: string[], viewed: boolean): void
   onToggleGroup(key: string): void
-  allFiles: ParsedReviewFile[]
+  allFiles: ReviewFile[]
   storageKey?: string
 }) {
   const [closed, setClosed] = createSignal<Record<string, boolean>>({})
@@ -697,7 +739,7 @@ function PathFiles(props: {
             <span class="rb-tree-name" title={node.path}>
               {node.name}
             </span>
-            <Show when={isFolder}>
+            <Show when={isFolder && !props.commentsView}>
               <ViewedCheck
                 state={folderState}
                 label={folderState === "checked" ? "Mark folder unviewed" : "Mark folder viewed"}
@@ -710,16 +752,25 @@ function PathFiles(props: {
               />
             </Show>
             <Show when={file}>
-              <span class={`rb-status rb-status-${file!.status}`}>{statusLabel(file!.status)}</span>
-              <span class="rb-flat-stats">
-                <span class="rb-add">+{file!.additions}</span>
-                <span class="rb-del">-{file!.deletions}</span>
-              </span>
-              <ViewedCheck
-                state={viewed ? "checked" : "unchecked"}
-                label={viewed ? "Mark unviewed" : "Mark viewed"}
-                onToggle={() => props.onToggleViewed(file!.path)}
-              />
+              <Show when={file!.patch !== ""}>
+                <span class={`rb-status rb-status-${file!.status}`}>{statusLabel(file!.status)}</span>
+              </Show>
+              <Show
+                when={file!.patch !== ""}
+                fallback={<span class="rb-tree-note">not in diff</span>}
+              >
+                <span class="rb-flat-stats">
+                  <span class="rb-add">+{file!.additions}</span>
+                  <span class="rb-del">-{file!.deletions}</span>
+                </span>
+              </Show>
+              <Show when={!props.commentsView}>
+                <ViewedCheck
+                  state={viewed ? "checked" : "unchecked"}
+                  label={viewed ? "Mark unviewed" : "Mark viewed"}
+                  onToggle={() => props.onToggleViewed(file!.path)}
+                />
+              </Show>
             </Show>
           </div>
         )
