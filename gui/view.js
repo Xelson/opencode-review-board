@@ -171,21 +171,14 @@ view.sidebar = function (scope) {
     )
   );
   sections.push(
-    ui.box(
-      { key: "side-search", w: "full", px: 6, pb: 4 },
-      [
-        ui.field({
-          key: "query",
-          editor: state.searchEditor,
-          placeholder: "Filter files…",
-          size: "small",
-          variant: "filter",
-          icon: "magnifying-glass",
-          clearable: (state.query || "").length > 0,
-          w: "full",
-        }),
-      ]
-    )
+    ui.col({ key: "side-search", w: "full", px: 6, pb: 4 }, [
+      ui.field({
+        key: "query",
+        editor: state.searchEditor,
+        variant: "filter",
+        placeholder: "Filter files…",
+      }),
+    ])
   );
 
   if (!commentsView) {
@@ -1178,7 +1171,6 @@ function threadRow(scope, row) {
           editor: editor,
           multiline: true,
           placeholder: "Reply or ask the agent…",
-          size: "small",
           grow: 1,
           minW: 0,
           minH: 40,
@@ -1250,7 +1242,6 @@ function composer(scope) {
         editor: draft.editor,
         multiline: true,
         placeholder: "Leave a comment for the agent…",
-        size: "small",
         w: "full",
         minH: 48,
       }),
