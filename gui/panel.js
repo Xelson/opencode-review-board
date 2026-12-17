@@ -177,6 +177,10 @@ function applyLoaded(env, state, value, mode, base) {
     }
     state.selected = storedValid ? stored : allowed.length ? allowed[0].path : undefined;
   }
+  if (!state.loadedOnce) {
+    state.loadedOnce = true;
+    state.initialScroll = true;
+  }
 }
 
 function startLoad(env, state, silent) {
@@ -318,6 +322,7 @@ function changeMode(env, state, next) {
   state.selected = undefined;
   state.composer = null;
   state.scrollTarget = -1;
+  state.initialScroll = true;
   const cached = findLoaded(env, state.repo, next, state.base);
   if (cached) {
     applyLoaded(env, state, cached, next, state.base);
@@ -345,6 +350,7 @@ function changeBase(env, state, next) {
   state.selected = undefined;
   state.composer = null;
   state.scrollTarget = -1;
+  state.initialScroll = true;
   const cached = findLoaded(env, state.repo, state.mode, base);
   if (cached) {
     applyLoaded(env, state, cached, state.mode, base);
@@ -813,6 +819,8 @@ function createState(env, props) {
     replyEditors: {},
     rowIndexByPath: {},
     scrollTarget: -1,
+    initialScroll: false,
+    loadedOnce: false,
     signal: null,
     sideVer: 0,
     mainVer: 0,

@@ -443,13 +443,13 @@ for (const expected of ["panelSidebar", "virtualList", "select", "iconButton", "
 }
 
 // Select a file and mark it viewed.
-stateRef.actions.select("src/a.ts")
+stateRef.actions.select("src/b.ts")
 stateRef.actions.toggleViewed(stateRef.snapshot.files.find((file) => file.path === "src/a.ts"), true)
 await flush()
-assert.equal(stateRef.selected, "src/a.ts")
+assert.equal(stateRef.selected, "src/b.ts")
 assert.equal(stateRef.viewed["src/a.ts"], "k1")
 assert.ok(calls.some((call) => call.method === "viewedSet"))
-const selectedIndex = stateRef.rowIndexByPath["src/a.ts"]
+const selectedIndex = stateRef.rowIndexByPath["src/b.ts"]
 assert.equal(stateRef.scrollTarget, selectedIndex)
 
 // Open the composer on a line and submit a comment.

@@ -468,6 +468,13 @@ view.main = function (scope) {
     const stream = model.buildStreamRows(state);
     const rows = stream.rows;
     state.rowIndexByPath = stream.indexByPath;
+    if (state.initialScroll) {
+      state.initialScroll = false;
+      const initial = stream.indexByPath[state.selected];
+      if (initial != null) {
+        state.scrollTarget = initial;
+      }
+    }
     if (!rows.length) {
       body.push(
         ui.col(
