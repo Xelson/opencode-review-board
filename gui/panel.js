@@ -529,6 +529,13 @@ function toggleFolder(env, state, folderKey) {
   bumpSide(state);
 }
 
+function composerEditor(env, state) {
+  if (!state.composerEditor) {
+    state.composerEditor = env.ctx.CreateEditor("");
+  }
+  return state.composerEditor;
+}
+
 function replyEditor(env, state, threadID) {
   let editor = state.replyEditors[threadID];
   if (!editor) {
@@ -536,6 +543,16 @@ function replyEditor(env, state, threadID) {
     state.replyEditors[threadID] = editor;
   }
   return editor;
+}
+
+function replyStamp(state) {
+  let stamp = "";
+  for (const id in state.replyEditors) {
+    if (Object.prototype.hasOwnProperty.call(state.replyEditors, id)) {
+      stamp += `${id}:${state.replyEditors[id].Version()};`;
+    }
+  }
+  return stamp;
 }
 
 function ownerOf(state, threadID) {
@@ -631,24 +648,30 @@ function deleteThread(env, state, threadID) {
   });
 }
 
-function startComment(env, state, file, line, side, lineText) {
-  const snapshot = state.snapshot;
-  if (!snapshot || !file) {
-    return;
-  }
-  state.composer = {
-    file: file.path,
-    line: line,
-    side: side,
-    viewedKey: file.viewedKey,
-    lineText: lineText || "",
-    editor: env.ctx.CreateEditor(""),
-  };
+function openComposer(env, state, draft) {
+  const editor = composerEditor(env, state);
+  editor.SetText("");
+  state.composer = Object.assign({ editor: editor }, draft);
   bumpMain(state);
   task.delay(0.03, function () {
     if (state.composer && state.composer.editor) {
       state.composer.editor.Focus();
     }
+  });
+}
+
+function startComment(env, state, file, line, side, lineText) {
+  const snapshot = state.snapshot;
+  if (!snapshot || !file) {
+    return;
+  }
+  openComposer(env, state, {
+    kind: "comment",
+    file: file.path,
+    line: line,
+    side: side,
+    viewedKey: file.viewedKey,
+    lineText: lineText || "",
   });
 }
 
@@ -670,19 +693,33 @@ function submitComment(env, state) {
   if (!text) {
     return;
   }
-  const input = {
-    reviewID: snapshot.id,
-    file: composer.file,
-    side: composer.side,
-    line: composer.line,
-    text: text,
-    viewedKey: composer.viewedKey,
-    author: "user",
-  };
-  if (composer.lineText) {
-    input.lineText = composer.lineText;
+  let promise;
+  if (composer.kind === "reply") {
+    const id = ownerOf(state, composer.threadId);
+    if (!id) {
+      return;
+    }
+    promise = rpc(
+      env,
+      "threadReply",
+      { reviewID: id, threadID: composer.threadId, text: text, author: "user" },
+      state.repo
+    );
+  } else {
+    const input = {
+      reviewID: snapshot.id,
+      file: composer.file,
+      side: composer.side,
+      line: composer.line,
+      text: text,
+      viewedKey: composer.viewedKey,
+      author: "user",
+    };
+    if (composer.lineText) {
+      input.lineText = composer.lineText;
+    }
+    promise = rpc(env, "threadCreate", input, state.repo);
   }
-  const promise = rpc(env, "threadCreate", input, state.repo);
   task.spawn(async function () {
     try {
       await promise;
@@ -861,6 +898,7 @@ function createState(env, props) {
     loadSeq: 0,
     refreshTimer: null,
     reloadTimer: null,
+    composerEditor: null,
     replyEditors: {},
     rowIndexByPath: {},
     scrollTarget: -1,
@@ -895,6 +933,14 @@ function ensureState(env, props) {
   return state;
 }
 
+function searchVersion(state) {
+  return state.searchEditor ? state.searchEditor.Version() : 0;
+}
+
+function composerVersion(state) {
+  return state.composerEditor ? state.composerEditor.Version() : 0;
+}
+
 function buildPanel(env, v, state, props, dark, scope, fullscreen, keyPrefix) {
   scope.ui = env.ui;
   scope.env = env;
@@ -909,8 +955,10 @@ function buildPanel(env, v, state, props, dark, scope, fullscreen, keyPrefix) {
   scope.fullscreen = fullscreen === true;
   const prefix = keyPrefix || "review-board";
 
-  const sideVer = `${state.sideVer}:${dark ? "d" : "l"}:${state.settings.treeDensity}:${state.settings.treeView}`;
-  const mainVer = `${state.mainVer}:${dark ? "d" : "l"}:${state.settings.wrap}:${state.settings.treeView}:${props.width || 0}`;
+  const sideVer = `${state.sideVer}:${dark ? "d" : "l"}:${state.settings.treeDensity}:${state.settings.treeView}:${searchVersion(state)}`;
+  const mainVer = `${state.mainVer}:${dark ? "d" : "l"}:${state.settings.wrap}:${state.settings.treeView}:${
+    props.width || 0
+  }:${replyStamp(state)}`;
 
   const sidebar = v.Memo(`${prefix}-side`, sideVer, function () {
     return view.sidebar(scope);
@@ -918,6 +966,20 @@ function buildPanel(env, v, state, props, dark, scope, fullscreen, keyPrefix) {
   const main = v.Memo(`${prefix}-main`, mainVer, function () {
     return view.main(scope);
   });
+  const parts = [main];
+  if (state.composer) {
+    const draft = state.composer;
+    const composerKey = `${composerVersion(state)}:${dark ? "d" : "l"}:${draft.kind}:${draft.file}:${draft.line}`;
+    parts.push(
+      v.Memo(`${prefix}-composer`, composerKey, function () {
+        return view.composer(scope);
+      })
+    );
+  }
+  const mainColumn = env.ui.col(
+    { key: "main-column", w: "full", h: "full", grow: 1, minW: 0, minH: 0, fill: "bg-base" },
+    parts
+  );
 
   const body = scope.sidebarOpen
     ? env.ui.splitPane(
@@ -937,9 +999,9 @@ function buildPanel(env, v, state, props, dark, scope, fullscreen, keyPrefix) {
             }
           },
         },
-        [sidebar, main]
+        [sidebar, mainColumn]
       )
-    : main;
+    : mainColumn;
 
   return env.ui.col({ key: "review-board-root", w: "full", h: "full", fill: "bg-base" }, [
     view.toolbar(scope),
@@ -961,7 +1023,9 @@ function renderPanel(env, v, props, fullscreen, memoKey, keyPrefix) {
   const height = Math.round(props.height || 0);
   const version = `${state.signal.Version()}:${dark ? "d" : "l"}:${width}:${height}:${
     props.active ? 1 : 0
-  }:${state.sidebarOpen ? 1 : 0}:${Math.round(state.sidebarWidth || 0)}`;
+  }:${state.sidebarOpen ? 1 : 0}:${Math.round(state.sidebarWidth || 0)}:${searchVersion(
+    state
+  )}:${composerVersion(state)}:${replyStamp(state)}`;
   return v.Memo(memoKey, version, function () {
     const scope = {};
     return buildPanel(env, v, state, props, dark, scope, fullscreen, keyPrefix);

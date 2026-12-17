@@ -448,7 +448,26 @@ view.main = function (scope) {
   } else if (loading || !snapshot) {
     body.push(loadingState(scope));
   } else {
-    const stream = model.buildStreamRows(state);
+    let cached = state.rowsCache;
+    if (!cached || cached.mainVer !== state.mainVer || cached.treeView !== state.settings.treeView) {
+      const built = model.buildStreamRows(state);
+      const threadRows = [];
+      for (let index = 0; index < built.rows.length; index++) {
+        const row = built.rows[index];
+        if (row.kind === "thread" && row.thread.status === "open") {
+          threadRows.push({ index: index, threadId: row.thread.id });
+        }
+      }
+      cached = {
+        mainVer: state.mainVer,
+        treeView: state.settings.treeView,
+        rows: built.rows,
+        indexByPath: built.indexByPath,
+        threadRows: threadRows,
+      };
+      state.rowsCache = cached;
+    }
+    const stream = cached;
     const rows = stream.rows;
     state.rowIndexByPath = stream.indexByPath;
     if (state.initialScroll) {
@@ -481,6 +500,12 @@ view.main = function (scope) {
       );
     } else {
       const streamVersion = `${state.mainVer}:${state.settings.wrap ? 1 : 0}`;
+      const rowVersions = new Array(rows.length);
+      for (let index = 0; index < stream.threadRows.length; index++) {
+        const entry = stream.threadRows[index];
+        const editor = state.replyEditors[entry.threadId];
+        rowVersions[entry.index] = editor ? editor.Version() : 0;
+      }
       body.push(
         ui.virtualList({
           key: "stream",
@@ -490,6 +515,7 @@ view.main = function (scope) {
           count: rows.length,
           estimatedRowHeight: 20,
           version: streamVersion,
+          rowVersions: rowVersions,
           rowKey: function (index) {
             return rows[index] ? rows[index].key : String(index);
           },
@@ -507,9 +533,6 @@ view.main = function (scope) {
           },
         })
       );
-    }
-    if (state.composer) {
-      body.push(composer(scope));
     }
   }
 
@@ -1259,7 +1282,13 @@ function composer(scope) {
     },
     [
       ui.row({ key: "meta", w: "full", gap: 8, align: "center" }, [
-        ui.text("New comment", { key: "title", size: 11, weight: "semibold", color: "text-weak", shrink: false }),
+        ui.text(draft.kind === "reply" ? "Reply" : "New comment", {
+          key: "title",
+          size: 11,
+          weight: "semibold",
+          color: "text-weak",
+          shrink: false,
+        }),
         ui.text(`${draft.file}:${draft.line}`, {
           key: "path",
           size: 11,
@@ -1290,7 +1319,7 @@ function composer(scope) {
         }),
         ui.button({
           key: "send",
-          text: "Comment",
+          text: draft.kind === "reply" ? "Reply" : "Comment",
           size: "small",
           variant: "primary",
           onPress: function () {
@@ -1303,5 +1332,6 @@ function composer(scope) {
 }
 
 view.toolbar = toolbar;
+view.composer = composer;
 
 module.exports = view;

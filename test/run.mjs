@@ -469,7 +469,7 @@ await flush()
 assert.ok(calls.some((call) => call.method === "threadCreate" && call.input.text === "Please fix this"))
 assert.equal(stateRef.composer, null)
 
-// Reply, resolve and reopen on the loaded thread.
+// Reply inline, then resolve the loaded thread.
 stateRef.actions.replyEditor("thr-1").SetText("Replied")
 stateRef.actions.reply("thr-1")
 await flush()
