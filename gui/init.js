@@ -19,6 +19,8 @@ module.exports = plugin.defineWindow((ctx) => {
     bases: {},
     groups: {},
     selected: {},
+    sidebarWidth: 300,
+    sidebarOpen: true,
   });
 
   const env = {
@@ -38,13 +40,15 @@ module.exports = plugin.defineWindow((ctx) => {
     read: function () {
       const value = prefsValue.Get();
       if (!value || typeof value !== "object") {
-        return { modes: {}, bases: {}, groups: {}, selected: {} };
+        return { modes: {}, bases: {}, groups: {}, selected: {}, sidebarWidth: 300, sidebarOpen: true };
       }
       return {
         modes: value.modes && typeof value.modes === "object" ? value.modes : {},
         bases: value.bases && typeof value.bases === "object" ? value.bases : {},
         groups: value.groups && typeof value.groups === "object" ? value.groups : {},
         selected: value.selected && typeof value.selected === "object" ? value.selected : {},
+        sidebarWidth: typeof value.sidebarWidth === "number" ? value.sidebarWidth : 300,
+        sidebarOpen: value.sidebarOpen !== false,
       };
     },
     update: function (mutate) {
@@ -54,6 +58,8 @@ module.exports = plugin.defineWindow((ctx) => {
         bases: Object.assign({}, current.bases),
         groups: Object.assign({}, current.groups),
         selected: Object.assign({}, current.selected),
+        sidebarWidth: current.sidebarWidth,
+        sidebarOpen: current.sidebarOpen,
       };
       mutate(next);
       prefsValue.Set(next);
@@ -68,10 +74,10 @@ module.exports = plugin.defineWindow((ctx) => {
     id: "review",
     title: "Review board",
     description: "Git changes with inline comment threads, viewed marks and a commented-files view",
-    icon: "rb-board",
+    icon: "comment",
     order: 40,
     width: 520,
-    mobile: { title: "Review", order: 40, kind: "tab", icon: "rb-board" },
+    mobile: { title: "Review", order: 40, kind: "tab", icon: "comment" },
     render: function (view, props) {
       return panel.render(env, view, props);
     },

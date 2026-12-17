@@ -198,7 +198,7 @@ settings.page = function (env) {
     id: "review-board",
     title: "Review board",
     description: "How the Review board panel shows changed files, diffs and comments.",
-    icon: "rb-settings",
+    icon: "settings-gear",
     entries: [
       {
         id: "review-board.tree-view",

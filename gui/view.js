@@ -16,8 +16,7 @@ const view = {};
  * @property {any} actions
  * @property {any} model
  * @property {(file: any, dark: boolean) => void} ensureTokens
- * @property {boolean} [sidebarOpened]
- * @property {"start"|"end"} [sidebarSide]
+ * @property {boolean} [sidebarOpen]
  */
 
 
@@ -89,7 +88,6 @@ view.sidebar = function (scope) {
   const stats = model.stats(state);
   const query = (state.query || "").trim();
 
-  const atEnd = scope.sidebarSide === "end";
   const headParts = [];
   headParts.push(
     ui.text("Files", {
@@ -116,7 +114,7 @@ view.sidebar = function (scope) {
       headParts.push(
         ui.iconButton({
           key: "eye",
-          icon: collapsedGroups.viewed ? "rb-eye" : "rb-eye-off",
+          icon: collapsedGroups.viewed ? "outline-eye" : "outline-eye-slash",
           size: "small",
           variant: "ghost",
           label: collapsedGroups.viewed ? "Show viewed files" : "Hide viewed files",
@@ -130,7 +128,7 @@ view.sidebar = function (scope) {
     headParts.push(
       ui.iconButton({
         key: "all",
-        icon: "rb-check-all",
+        icon: "check",
         size: "small",
         variant: "ghost",
         label: "Mark all files as viewed",
@@ -143,7 +141,7 @@ view.sidebar = function (scope) {
     headParts.push(
       ui.iconButton({
         key: "none",
-        icon: "rb-clear",
+        icon: "circle-x",
         size: "small",
         variant: "ghost",
         label: "Clear all viewed marks",
@@ -158,15 +156,7 @@ view.sidebar = function (scope) {
   const sections = [];
   sections.push(
     ui.row(
-      {
-        key: "side-head",
-        w: "full",
-        h: 48,
-        pl: atEnd ? 8 : 46,
-        pr: atEnd ? 46 : 8,
-        gap: 4,
-        align: "center",
-      },
+      { key: "side-head", w: "full", h: 40, px: 8, gap: 4, align: "center" },
       headParts
     )
   );
@@ -257,7 +247,7 @@ function treeRow(scope, row, metrics, commentsView) {
         },
       },
       [
-        ui.icon(row.group.collapsed ? "rb-chevron-right" : "rb-chevron-down", {
+        ui.icon(row.group.collapsed ? "chevron-right" : "chevron-down", {
           key: "caret",
           size: 12,
           color: "text-weak",
@@ -308,12 +298,12 @@ function treeRow(scope, row, metrics, commentsView) {
         },
       },
       [
-        ui.icon(row.closed ? "rb-chevron-right" : "rb-chevron-down", {
+        ui.icon(row.closed ? "chevron-right" : "chevron-down", {
           key: "caret",
           size: 12,
           color: "text-weak",
         }),
-        ui.icon("rb-folder", { key: "icon", size: 14, color: "text-weak" }),
+        ui.icon("folder", { key: "icon", size: 14, color: "text-weak" }),
         ui.text(node.name, {
           key: "name",
           size: metrics.font,
@@ -447,7 +437,6 @@ view.main = function (scope) {
   const actions = scope.actions;
   const commentsView = state.mode === "comments";
   const snapshot = state.snapshot;
-  const children = [toolbar(scope), ui.divider({ key: "tb-div", color: "border-base" })];
 
   const loading = state.phase === "loading" || state.phase === "idle";
   const failed = state.phase === "error";
@@ -480,7 +469,7 @@ view.main = function (scope) {
             gap: 8,
           },
           [
-            ui.icon("rb-comment", { key: "i", size: 20, color: "text-weak" }),
+            ui.icon("comment", { key: "i", size: 20, color: "text-weak" }),
             ui.text(commentsView ? "No comments in this review yet." : "No changes in this mode.", {
               key: "t",
               size: 12,
@@ -523,10 +512,9 @@ view.main = function (scope) {
     }
   }
 
-  children.push(ui.col({ key: "body", w: "full", grow: 1, minH: 0, minW: 0 }, body));
   return ui.col(
     { key: "main-col", w: "full", h: "full", grow: 1, minW: 0, minH: 0, fill: "bg-base" },
-    children
+    [ui.col({ key: "body", w: "full", grow: 1, minH: 0, minW: 0 }, body)]
   );
 };
 
@@ -568,8 +556,27 @@ function toolbar(scope) {
   const state = scope.state;
   const snapshot = state.snapshot;
   const actions = scope.actions;
-  const compact = (scope.props.width || 800) < 560;
+  const width = scope.props.width || 800;
+  const narrow = width < 720;
+  const showMeta = width >= 760;
+  const showStats = width >= 660;
+  const fullStats = width >= 900;
   const parts = [];
+
+  parts.push(
+    ui.iconButton({
+      key: "sidebar-toggle",
+      icon: "sidebar-active",
+      size: "small",
+      variant: "ghost",
+      label: scope.sidebarOpen === false ? "Show file sidebar" : "Hide file sidebar",
+      help: scope.sidebarOpen === false ? "Show file sidebar" : "Hide file sidebar",
+      pressed: scope.sidebarOpen !== false,
+      onPress: function () {
+        actions.toggleSidebar();
+      },
+    })
+  );
 
   parts.push(
     ui.select({
@@ -581,7 +588,7 @@ function toolbar(scope) {
         { value: "branch", label: "Branch changes" },
         { value: "comments", label: "Commented files" },
       ],
-      w: compact ? 132 : 160,
+      w: narrow ? 126 : 154,
       onChange: function (event) {
         if (event && event.value) {
           actions.changeMode(event.value);
@@ -614,7 +621,7 @@ function toolbar(scope) {
         label: "Base branch",
         value: state.base || "",
         options: options,
-        w: compact ? 140 : 200,
+        w: narrow ? 134 : 186,
         onChange: function (event) {
           actions.changeBase(event && event.value ? event.value : "");
         },
@@ -622,9 +629,9 @@ function toolbar(scope) {
     );
   }
 
-  if (snapshot) {
+  if (snapshot && showMeta) {
     if (state.mode === "working") {
-      parts.push(ui.text("Uncommitted", { key: "meta", size: 10, color: "text-faint" }));
+      parts.push(ui.text("Uncommitted", { key: "meta", size: 10, color: "text-faint", shrink: false }));
     } else {
       const head = String(snapshot.head || "").slice(0, 8);
       parts.push(
@@ -642,12 +649,12 @@ function toolbar(scope) {
 
   parts.push(ui.spacer({ key: "spacer" }));
 
-  if (snapshot && snapshot.files) {
+  if (snapshot && snapshot.files && showStats) {
     const stats = model.stats(state);
-    if (!compact) {
-      parts.push(
-        ui.text(`${stats.files} files`, { key: "s-files", size: 11, color: "text-weak", shrink: false })
-      );
+    parts.push(
+      ui.text(`${stats.files} files`, { key: "s-files", size: 11, color: "text-weak", shrink: false })
+    );
+    if (fullStats) {
       parts.push(
         ui.text(`+${stats.additions}`, {
           key: "s-add",
@@ -709,7 +716,7 @@ function toolbar(scope) {
   parts.push(
     ui.iconButton({
       key: "settings",
-      icon: "rb-settings",
+      icon: "settings-gear",
       size: "small",
       variant: "ghost",
       label: "Review settings",
@@ -720,26 +727,21 @@ function toolbar(scope) {
     })
   );
 
-  const sidebarOpened = scope.sidebarOpened !== false;
-  const atEnd = scope.sidebarSide === "end";
   return ui.row(
     {
       key: "toolbar",
       w: "full",
       h: 48,
-      pl: !sidebarOpened && !atEnd ? 46 : 8,
-      pr: !sidebarOpened && atEnd ? 46 : 8,
-      gap: 8,
+      px: 8,
+      gap: narrow ? 6 : 8,
       align: "center",
       fill: "bg-base",
+      clip: true,
     },
     parts
   );
 }
 
-// --- Stream rows ------------------------------------------------------------------------------
-
-/** @param {Scope} scope */
 function streamRow(scope, row) {
   if (!row) {
     return scope.ui.box({ key: "empty-stream-row", h: 1 });
@@ -774,7 +776,7 @@ function fileHeader(scope, row) {
   parts.push(
     ui.iconButton({
       key: "collapse",
-      icon: row.collapsed ? "rb-chevron-right" : "rb-chevron-down",
+      icon: row.collapsed ? "chevron-right" : "chevron-down",
       size: "small",
       variant: "ghost",
       label: row.collapsed ? "Expand file" : "Collapse file",
@@ -940,7 +942,7 @@ function lineRow(scope, row) {
     mono: true,
     tabular: true,
     color: "text-faint",
-    textAlign: "right",
+    textAlign: "end",
     w: 34,
     lineHeight: 20,
     shrink: false,
@@ -1086,7 +1088,7 @@ function threadRow(scope, row) {
   head.push(
     ui.iconButton({
       key: "delete",
-      icon: "rb-trash",
+      icon: "outline-trash",
       size: "small",
       variant: "ghost",
       color: "status-danger",
@@ -1268,5 +1270,7 @@ function composer(scope) {
     ]
   );
 }
+
+view.toolbar = toolbar;
 
 module.exports = view;

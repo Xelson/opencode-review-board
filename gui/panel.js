@@ -477,6 +477,31 @@ function unmarkAllViewed(env, state) {
   applyViewedMap(env, state, {});
 }
 
+function toggleSidebar(env, state) {
+  state.sidebarOpen = !state.sidebarOpen;
+  env.prefs.update(function (prefs) {
+    prefs.sidebarOpen = state.sidebarOpen;
+  });
+  bumpBoth(state);
+}
+
+function resizeSidebar(env, state, size) {
+  if (typeof size !== "number" || !Number.isFinite(size)) {
+    return;
+  }
+  state.sidebarWidth = Math.max(180, Math.min(520, Math.round(size)));
+  if (state.prefsTimer != null) {
+    task.cancel(state.prefsTimer);
+    state.prefsTimer = null;
+  }
+  state.prefsTimer = task.delay(0.2, function () {
+    state.prefsTimer = null;
+    env.prefs.update(function (prefs) {
+      prefs.sidebarWidth = state.sidebarWidth;
+    });
+  });
+}
+
 function toggleGroup(env, state, key) {
   const viewKey = currentViewKey(state);
   if (!viewKey) {
@@ -776,6 +801,12 @@ function createActions(env, state) {
       startLoad(env, state, false);
       bumpBoth(state);
     },
+    toggleSidebar: function () {
+      toggleSidebar(env, state);
+    },
+    resizeSidebar: function (size) {
+      resizeSidebar(env, state, size);
+    },
     openSettings: function () {
       env.Layout.OpenSettings("review-board");
     },
@@ -791,11 +822,15 @@ function createState(env, props) {
   const storedMode = prefs.modes[repo];
   const mode = storedMode === "working" || storedMode === "comments" ? storedMode : "branch";
   const base = prefs.bases[repo] || "";
+  const storedWidth = typeof prefs.sidebarWidth === "number" ? prefs.sidebarWidth : 300;
   const state = {
     sessionId: props.sessionId,
     repo: repo,
     mode: mode,
     base: base,
+    sidebarOpen: prefs.sidebarOpen !== false,
+    sidebarWidth: Math.max(180, Math.min(520, Math.round(storedWidth))),
+    prefsTimer: null,
     phase: "idle",
     error: null,
     loading: false,
@@ -860,26 +895,45 @@ function buildPanel(env, v, state, props, dark, scope) {
   scope.actions = state.actions;
   scope.model = model;
   scope.ensureTokens = state.actions.ensureTokens;
+  scope.sidebarOpen = state.sidebarOpen !== false;
 
   const sideVer = `${state.sideVer}:${dark ? "d" : "l"}:${state.settings.treeDensity}:${state.settings.treeView}`;
   const mainVer = `${state.mainVer}:${dark ? "d" : "l"}:${state.settings.wrap}:${state.settings.treeView}:${props.width || 0}`;
 
-  const bar = env.Layout.PanelSidebar ? env.Layout.PanelSidebar() : { opened: true };
-  scope.sidebarOpened = !!(bar && bar.opened);
-  scope.sidebarSide = bar && bar.side === "end" ? "end" : "start";
-  const sidebar = bar && bar.opened ? v.Memo("review-board-side", sideVer, function () {
+  const sidebar = v.Memo("review-board-side", sideVer, function () {
     return view.sidebar(scope);
-  }) : env.ui.col({ key: "review-board-side-empty", w: 0, h: "full" }, []);
-
+  });
   const main = v.Memo("review-board-main", mainVer, function () {
     return view.main(scope);
   });
 
-  const maxSidebar = Math.min(480, Math.max(200, (props.width || 600) * 0.6));
-  return env.ui.panelSidebar(
-    { key: "review-board-frame", w: "full", h: "full", id: "review-board", minWidth: 200, maxWidth: maxSidebar, width: 300 },
-    [sidebar, main]
-  );
+  const body = scope.sidebarOpen
+    ? env.ui.splitPane(
+        {
+          key: "review-board-split",
+          w: "full",
+          grow: 1,
+          minH: 0,
+          minW: 0,
+          dir: "horizontal",
+          size: state.sidebarWidth || 300,
+          minSize: 180,
+          maxSize: 520,
+          onResize: function (event) {
+            if (event) {
+              state.actions.resizeSidebar(event.size);
+            }
+          },
+        },
+        [sidebar, main]
+      )
+    : main;
+
+  return env.ui.col({ key: "review-board-root", w: "full", h: "full", fill: "bg-base" }, [
+    view.toolbar(scope),
+    env.ui.divider({ key: "toolbar-div", color: "border-base" }),
+    body,
+  ]);
 }
 
 panel.render = function (env, v, props) {

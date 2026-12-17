@@ -438,7 +438,7 @@ function walk(node, visit, depth = 0) {
 }
 const types = new Set()
 walk(tree, (node) => types.add(node.type))
-for (const expected of ["panelSidebar", "virtualList", "select", "iconButton", "checkbox", "divider"]) {
+for (const expected of ["splitPane", "virtualList", "select", "iconButton", "checkbox", "divider"]) {
   assert.ok(types.has(expected), `expected ${expected} in ${[...types].join(", ")}`)
 }
 
