@@ -13,6 +13,7 @@ module.exports = plugin.defineWindow((ctx) => {
   const Store = ctx.GetService("Store");
   const Sessions = ctx.GetService("Sessions");
   const Toast = ctx.GetService("Toast");
+  const Dialog = ctx.GetService("Dialog");
 
   const prefsValue = Store.Value("prefs", {
     modes: {},
@@ -31,6 +32,7 @@ module.exports = plugin.defineWindow((ctx) => {
     Store: Store,
     Sessions: Sessions,
     Toast: Toast,
+    Dialog: Dialog,
     states: new Map(),
     cache: new Map(),
     panel: panel,
@@ -80,6 +82,15 @@ module.exports = plugin.defineWindow((ctx) => {
     mobile: { title: "Review", order: 40, kind: "tab", icon: "comment" },
     render: function (view, props) {
       return panel.render(env, view, props);
+    },
+  });
+
+  ctx.AddDialog({
+    id: "fullscreen",
+    title: "Review board",
+    size: "fullscreen",
+    render: function (view, props) {
+      return panel.renderFullscreen(env, view, props && props.data ? props.data : {});
     },
   });
 

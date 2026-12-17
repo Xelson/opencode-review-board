@@ -17,6 +17,7 @@ const view = {};
  * @property {any} model
  * @property {(file: any, dark: boolean) => void} ensureTokens
  * @property {boolean} [sidebarOpen]
+ * @property {boolean} [fullscreen]
  */
 
 
@@ -726,6 +727,36 @@ function toolbar(scope) {
       },
     })
   );
+
+  if (scope.fullscreen) {
+    parts.push(
+      ui.iconButton({
+        key: "close-fullscreen",
+        icon: "close",
+        size: "small",
+        variant: "ghost",
+        label: "Close fullscreen review",
+        help: "Close fullscreen review",
+        onPress: function () {
+          actions.closeFullscreen();
+        },
+      })
+    );
+  } else {
+    parts.push(
+      ui.iconButton({
+        key: "fullscreen",
+        icon: "outline-maximize",
+        size: "small",
+        variant: "ghost",
+        label: "Open fullscreen review",
+        help: "Open fullscreen review",
+        onPress: function () {
+          actions.openFullscreen();
+        },
+      })
+    );
+  }
 
   return ui.row(
     {

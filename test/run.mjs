@@ -330,7 +330,11 @@ const env = {
     OpenSettings: (id) => calls.push({ method: "openSettings", input: id }),
     OpenPanel: (id) => calls.push({ method: "openPanel", input: id }),
   },
-  Sessions: { Routed: () => ({ directory: "repo" }), RoutedChanged: makeSignal() },
+  Sessions: { Routed: () => ({ directory: "repo", id: "ses_1" }), RoutedChanged: makeSignal() },
+  Dialog: {
+    Open: (id, data) => calls.push({ method: "dialogOpen", input: [id, data] }),
+    Close: () => calls.push({ method: "dialogClose" }),
+  },
   Toast: { Error: (...args) => calls.push({ method: "toast", input: args }) },
   panel: null,
 }
@@ -494,5 +498,14 @@ stateRef.actions.updateSettings({ treeDensity: "relaxed", wrap: true })
 await flush()
 panel.render(env, fakeView, { sessionId: "ses_1", directory: "repo", width: 900, height: 700, active: true })
 assert.ok(calls.some((call) => call.method === "settingsSet"))
+
+// Fullscreen dialog reuses the same state.
+stateRef.actions.openFullscreen()
+await flush()
+const fullTree = panel.renderFullscreen(env, fakeView, { sessionId: "ses_1", directory: "repo" })
+assert.ok(fullTree)
+assert.ok(calls.some((call) => call.method === "dialogOpen" && call.input[0] === "fullscreen"))
+stateRef.actions.closeFullscreen()
+assert.ok(calls.some((call) => call.method === "dialogClose"))
 
 console.log("review-board tests passed")

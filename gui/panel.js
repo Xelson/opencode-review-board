@@ -801,6 +801,16 @@ function createActions(env, state) {
       startLoad(env, state, false);
       bumpBoth(state);
     },
+    openFullscreen: function () {
+      if (env.Dialog && typeof env.Dialog.Open === "function") {
+        env.Dialog.Open("fullscreen", { sessionId: state.sessionId, directory: state.repo });
+      }
+    },
+    closeFullscreen: function () {
+      if (env.Dialog && typeof env.Dialog.Close === "function") {
+        env.Dialog.Close();
+      }
+    },
     toggleSidebar: function () {
       toggleSidebar(env, state);
     },
@@ -885,7 +895,7 @@ function ensureState(env, props) {
   return state;
 }
 
-function buildPanel(env, v, state, props, dark, scope) {
+function buildPanel(env, v, state, props, dark, scope, fullscreen, keyPrefix) {
   scope.ui = env.ui;
   scope.env = env;
   scope.view = v;
@@ -896,14 +906,16 @@ function buildPanel(env, v, state, props, dark, scope) {
   scope.model = model;
   scope.ensureTokens = state.actions.ensureTokens;
   scope.sidebarOpen = state.sidebarOpen !== false;
+  scope.fullscreen = fullscreen === true;
+  const prefix = keyPrefix || "review-board";
 
   const sideVer = `${state.sideVer}:${dark ? "d" : "l"}:${state.settings.treeDensity}:${state.settings.treeView}`;
   const mainVer = `${state.mainVer}:${dark ? "d" : "l"}:${state.settings.wrap}:${state.settings.treeView}:${props.width || 0}`;
 
-  const sidebar = v.Memo("review-board-side", sideVer, function () {
+  const sidebar = v.Memo(`${prefix}-side`, sideVer, function () {
     return view.sidebar(scope);
   });
-  const main = v.Memo("review-board-main", mainVer, function () {
+  const main = v.Memo(`${prefix}-main`, mainVer, function () {
     return view.main(scope);
   });
 
@@ -936,7 +948,7 @@ function buildPanel(env, v, state, props, dark, scope) {
   ]);
 }
 
-panel.render = function (env, v, props) {
+function renderPanel(env, v, props, fullscreen, memoKey, keyPrefix) {
   if (!props || !props.sessionId) {
     return env.ui.text("Review board");
   }
@@ -945,13 +957,33 @@ panel.render = function (env, v, props) {
     startLoad(env, state, false);
   }
   const dark = v.dark === true;
-  const version = `${state.signal.Version()}:${dark ? "d" : "l"}:${Math.round(props.width || 0)}:${Math.round(
-    props.height || 0
-  )}:${props.active ? 1 : 0}`;
-  return v.Memo("review-board-panel", version, function () {
+  const width = Math.round(props.width || 0);
+  const height = Math.round(props.height || 0);
+  const version = `${state.signal.Version()}:${dark ? "d" : "l"}:${width}:${height}:${
+    props.active ? 1 : 0
+  }:${state.sidebarOpen ? 1 : 0}:${Math.round(state.sidebarWidth || 0)}`;
+  return v.Memo(memoKey, version, function () {
     const scope = {};
-    return buildPanel(env, v, state, props, dark, scope);
+    return buildPanel(env, v, state, props, dark, scope, fullscreen, keyPrefix);
   });
+}
+
+panel.render = function (env, v, props) {
+  return renderPanel(env, v, props, false, "review-board-panel", "review-board");
+};
+
+panel.renderFullscreen = function (env, v, data) {
+  const routed = env.Sessions && typeof env.Sessions.Routed === "function" ? env.Sessions.Routed() : null;
+  const sessionId = (data && data.sessionId) || (routed && routed.id) || "fullscreen";
+  const directory = (data && data.directory) || (routed && routed.directory) || "";
+  return renderPanel(
+    env,
+    v,
+    { sessionId: sessionId, directory: directory, width: 1400, height: 900, active: true },
+    true,
+    "review-board-fullscreen",
+    "review-board-fullscreen"
+  );
 };
 
 panel.onServerEvent = function (env, event) {
