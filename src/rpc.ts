@@ -30,6 +30,21 @@ export const ReviewRpc = Rpc.define({
       },
       output: object,
     },
+    tokens: {
+      input: {
+        type: "object",
+        properties: {
+          repo: string,
+          mode,
+          base: string,
+          path: string,
+          theme: { type: "string", enum: ["dark", "light"] },
+        },
+        required: ["repo", "mode", "path", "theme"],
+        additionalProperties: false,
+      },
+      output: object,
+    },
     viewedSet: {
       input: {
         type: "object",

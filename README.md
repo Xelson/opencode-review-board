@@ -86,13 +86,14 @@ grouping and line wrapping are in the settings popover; light and dark follow th
 
 ## Install
 
-Requires OpenCode Desktop 2.4 or newer.
+Requires OpenCode Desktop 2.6.1 or newer (the native Rune desktop with Psychoscript GUI
+plugins). The GUI part is plain CommonJS loaded straight from `gui/plugin.toml`; there is nothing
+to build.
 
 ```bash
 git clone https://github.com/Xelson/opencode-review-board.git
 cd opencode-review-board
 npm install
-npm run build:gui
 ```
 
 Add the checkout to your global `~/.config/opencode/opencode.jsonc`:
@@ -104,8 +105,10 @@ Add the checkout to your global `~/.config/opencode/opencode.jsonc`:
 }
 ```
 
-Then open **Review board** from the session panel menu or run **Open review board** from
-the command palette. The panel follows the current session's repository.
+Then open **Review board** from the session panel menu or run **Review board: Open review**
+from the command palette. The first run asks to enable the plugin once (`server-write` is the
+only capability it requests: the panel talks to its own server part through RPC). The panel
+follows the current session's repository.
 
 ## Agent tools
 
@@ -139,10 +142,19 @@ read the merge request target from GitLab — so the default branch is used unle
 another base. The choice is remembered per checkout, and is dropped if the branch disappears or
 is the branch's own remote.
 
+## How the GUI works
+
+The shipping panel is a native OpenCode Desktop (Psychoscript) plugin in `gui/`: the window
+half renders normally with `ui.*` nodes, the diff stream and file tree are `ui.virtualList`
+row lists, and syntax highlighting is tokenized on the server (the same `@pierre/diffs` /
+Shiki highlighter used before) and drawn with `ui.rich`. The server half in `src/server` stays
+TypeScript: it owns the review state, agent tools, the session hook, the RPC contract and now
+the tokenizer.
+
 ## Development
 
-The same UI runs as a standalone Solid app with a small Git-backed API, so it can be
-developed and tested without launching OpenCode:
+The original Solid UI is still kept as a standalone harness for quick visual checks of the
+review logic (it is not what ships):
 
 ```bash
 npm install
@@ -153,25 +165,23 @@ Open <http://127.0.0.1:5178>. Pass `?repo=/absolute/path/to/repo&mode=branch` to
 another checkout. The dev bar has a light/dark toggle for theme checks.
 
 ```bash
-npm run typecheck   # TypeScript
-npm run build:gui   # dist/gui-experimental.cjs (single CJS bundle)
+npm run typecheck   # TypeScript (server, core, dev harness)
+npm run check:gui   # gui/*.js against the Psychoscript contract types
+npm test            # row-model tests and a smoke render of the panel with a mock host
 ```
 
-The GUI bundle is large (~23 MB) because the syntax-highlighting worker and its grammars
-are inlined, keeping the plugin a single file.
-
 ```text
+gui/        native OpenCode Desktop plugin: plugin.toml, init.js (window half), panel/view/model/settings JS, icons
 src/
   core/     shared types, patch parsing, viewed/diff helpers, tree order
-  server/   OpenCode server plugin: git data, storage, RPC, agent tools
-  gui/      OpenCode GUI panel, fullscreen dialog and settings page
-  ui/       Solid review board, tree, diff stream, thread renderer
-  dev/      standalone Vite app, Git API and demo UI
+  server/   OpenCode server plugin: git data, storage, RPC, agent tools, syntax tokens
   rpc.ts    typed RPC contract shared by server and GUI
+  ui/, dev/ legacy Solid harness kept for the standalone dev server
 ```
 
 ## Limitations
 
 - Comments live in the plugin store; GitLab discussion sync is a separate integration.
-- The fullscreen and panel scroll positions are stored per session in `sessionStorage`.
 - The diff is unified only; split view is not implemented.
+- The native panel needs OpenCode Desktop 2.6.1+; the server part (agent tools, comments)
+  keeps working on older releases, but the panel itself is the new Psychoscript one.

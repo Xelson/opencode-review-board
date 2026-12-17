@@ -1,26 +1,27 @@
 {
   "name": "opencode-review-board",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "description": "Virtualized review board for OpenCode Desktop",
   "exports": {
     ".": "./src/server/index.ts",
-    "./gui-experimental": "./dist/gui-experimental.cjs",
+    "./gui-experimental": "./gui/plugin.toml",
     "./rpc": "./src/rpc.ts"
   },
   "files": [
     "src",
-    "dist"
+    "gui"
   ],
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "build": "vite build",
-    "build:gui": "vite build --config vite.gui.config.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "check:gui": "tsc --noEmit -p gui/tsconfig.json",
+    "test": "node test/run.mjs"
   },
   "dependencies": {
-    "@opencode/plugin": "2.4.2",
+    "@opencode/plugin": "2.6.2",
     "@pierre/diffs": "1.7.2",
     "solid-js": "1.9.17"
   },

@@ -6,6 +6,7 @@ import { isAbsolute, join, relative, resolve } from "node:path"
 import { ReviewRpc } from "../rpc"
 import { loadReview } from "./git"
 import { formatThread, loadState, mutateState } from "./store"
+import { tokenizePatch } from "./tokens"
 import type { ReviewSettings, ReviewThread, ThreadMessage } from "../core/types"
 
 const DEFAULT_MODE = "branch" as const
@@ -72,14 +73,40 @@ export default Plugin.define({
       set(key: string, value: unknown): Promise<void>
     }
 
+    // The last snapshot of each review, so token requests find the patch without running
+    // `git diff` again on every scroll.
+    const snapshotCache = new Map<string, Awaited<ReturnType<typeof loadReview>>>()
+    const snapshotKey = (repo: string, mode: string, base: string) => `${repo}\0${mode}\0${base}`
+    const rememberSnapshot = (
+      repo: string,
+      mode: string,
+      base: string,
+      snapshot: Awaited<ReturnType<typeof loadReview>>,
+    ) => {
+      snapshotCache.delete(snapshotKey(repo, mode, base))
+      snapshotCache.set(snapshotKey(repo, mode, base), snapshot)
+      if (mode === "comments") {
+        const branchKey = snapshotKey(repo, "branch", base)
+        snapshotCache.delete(branchKey)
+        snapshotCache.set(branchKey, snapshot)
+      }
+      while (snapshotCache.size > 12) {
+        const oldest = snapshotCache.keys().next().value
+        if (oldest === undefined) break
+        snapshotCache.delete(oldest)
+      }
+    }
+
     const rpc = await ctx.rpc.register(ReviewRpc, {
       async load(input: any, context) {
+        const repo = input.repo ?? ctx.location.directory
         const comments = input.mode === "comments"
         const snapshot = await loadReview({
-          repo: input.repo ?? ctx.location.directory,
+          repo,
           mode: comments ? "branch" : (input.mode as "working" | "branch" | undefined),
           base: input.base as string | undefined,
         })
+        rememberSnapshot(repo, (input.mode as string) ?? "branch", (input.base as string) ?? "", snapshot)
         ensureWatch(snapshot.repo)
         const state = await loadState(store, snapshot.id)
         if (!comments) return { snapshot, ...state }
@@ -102,6 +129,29 @@ export default Plugin.define({
 
       async state(input: any) {
         return loadState(store, input.reviewID)
+      },
+
+      async tokens(input: any) {
+        const repo = input.repo as string
+        const mode = input.mode as string
+        const base = (input.base as string) ?? ""
+        const snapshot =
+          snapshotCache.get(snapshotKey(repo, mode, base)) ??
+          snapshotCache.get(snapshotKey(repo, mode === "working" ? "working" : "branch", base))
+        let current = snapshot
+        if (!current) {
+          current = await loadReview({
+            repo,
+            mode: mode === "working" ? "working" : "branch",
+            base: base || undefined,
+          })
+          rememberSnapshot(repo, mode, base, current)
+        }
+        const file = current.files.find((item) => item.path === input.path)
+        if (!file) return { lines: [] }
+        const theme = input.theme === "light" ? "light" : "dark"
+        const result = await tokenizePatch(file.patch, file.path, theme)
+        return { viewedKey: file.viewedKey, theme, lines: result.lines, fg: result.fg }
       },
 
       async viewedSet(input: any) {

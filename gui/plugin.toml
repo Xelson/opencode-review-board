@@ -1,0 +1,13 @@
+#:schema ../node_modules/@opencode/plugin/gui-experimental/plugin.schema.json
+id = "review-board"
+name = "Review board"
+version = "0.2.0"
+contract = "1.15"
+description = "Review git changes with inline comment threads, viewed marks and a commented-files view"
+capabilities = ["server-write"]
+authors = ["ekke"]
+license = "MIT"
+homepage = "https://github.com/Xelson/opencode-review-board"
+
+[[stores]]
+name = "prefs"

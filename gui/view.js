@@ -1,0 +1,1274 @@
+// Rendering for the native Review board panel. Every function receives a `scope` built by
+// `panel.js`: { env, view, state, props, dark, actions, ui, model, ensureTokens }.
+
+const model = require("./model");
+
+const view = {};
+
+/**
+ * @typedef {Object} Scope
+ * @property {typeof import("@opencode/ui")} ui
+ * @property {any} env
+ * @property {any} view
+ * @property {any} state
+ * @property {any} props
+ * @property {boolean} dark
+ * @property {any} actions
+ * @property {any} model
+ * @property {(file: any, dark: boolean) => void} ensureTokens
+ * @property {boolean} [sidebarOpened]
+ * @property {"start"|"end"} [sidebarSide]
+ */
+
+
+const DENSITY = {
+  compact: { height: 22, indent: 10, font: 10 },
+  default: { height: 26, indent: 14, font: 11 },
+  relaxed: { height: 30, indent: 18, font: 12 },
+};
+
+const STATUS_LETTER = { added: "A", deleted: "D", renamed: "R", modified: "M" };
+const STATUS_COLOR = {
+  added: "status-success",
+  deleted: "status-danger",
+  renamed: "text-interactive",
+  modified: "status-warning",
+};
+
+function addFill(ui, dark) {
+  return ui.hex(dark ? "#1a7f3726" : "#1a7f371f");
+}
+
+function delFill(ui, dark) {
+  return ui.hex(dark ? "#f8514926" : "#cf222e14");
+}
+
+function textStyle(base, extra) {
+  return Object.assign({}, base, extra || {});
+}
+
+// --- Sidebar ----------------------------------------------------------------------------------
+
+/** @param {Scope} scope */
+view.sidebar = function (scope) {
+  const ui = scope.ui;
+  const state = scope.state;
+  const actions = scope.actions;
+  const env = scope.env;
+  const snapshot = state.snapshot;
+  const commentsView = state.mode === "comments";
+  const viewKey = model.viewKey(state.mode, snapshot && snapshot.id);
+  const files = !snapshot
+    ? []
+    : commentsView
+      ? model.commentFiles(snapshot.files || [], state.threads)
+      : snapshot.files || [];
+
+  let collapsedGroups = {};
+  if (viewKey) {
+    collapsedGroups = state.groupsCache[viewKey];
+    if (!collapsedGroups) {
+      const stored = env.prefs.read().groups[viewKey];
+      collapsedGroups = stored && typeof stored === "object" ? stored : {};
+      state.groupsCache[viewKey] = collapsedGroups;
+    }
+  }
+  const built = model.treeGroups({
+    files: files,
+    threads: state.threads,
+    viewed: state.viewed,
+    settings: state.settings,
+    commentsView: commentsView,
+    collapsed: collapsedGroups,
+    query: state.query,
+    groupViewed: state.settings.groupViewed,
+  });
+  const closed = viewKey ? state.closedByView[viewKey] || {} : {};
+  const rows = model.buildTreeRows(built.groups, state.settings.treeView, closed);
+  const metrics = DENSITY[state.settings.treeDensity] || DENSITY.compact;
+  const stats = model.stats(state);
+  const query = (state.query || "").trim();
+
+  const atEnd = scope.sidebarSide === "end";
+  const headParts = [];
+  headParts.push(
+    ui.text("Files", {
+      key: "title",
+      size: 11,
+      weight: "semibold",
+      color: "text-weak",
+      grow: 1,
+      minW: 0,
+    })
+  );
+  if (query) {
+    headParts.push(
+      ui.text(`${built.filtered.length} / ${files.length}`, {
+        key: "count",
+        size: 10,
+        color: "text-faint",
+        tabular: true,
+      })
+    );
+  }
+  if (!commentsView) {
+    if (state.settings.groupViewed && !query) {
+      headParts.push(
+        ui.iconButton({
+          key: "eye",
+          icon: collapsedGroups.viewed ? "rb-eye" : "rb-eye-off",
+          size: "small",
+          variant: "ghost",
+          label: collapsedGroups.viewed ? "Show viewed files" : "Hide viewed files",
+          help: collapsedGroups.viewed ? "Show viewed files" : "Hide viewed files",
+          onPress: function () {
+            actions.toggleGroup("viewed");
+          },
+        })
+      );
+    }
+    headParts.push(
+      ui.iconButton({
+        key: "all",
+        icon: "rb-check-all",
+        size: "small",
+        variant: "ghost",
+        label: "Mark all files as viewed",
+        help: "Mark all files as viewed",
+        onPress: function () {
+          actions.markAllViewed();
+        },
+      })
+    );
+    headParts.push(
+      ui.iconButton({
+        key: "none",
+        icon: "rb-clear",
+        size: "small",
+        variant: "ghost",
+        label: "Clear all viewed marks",
+        help: "Clear all viewed marks",
+        onPress: function () {
+          actions.unmarkAllViewed();
+        },
+      })
+    );
+  }
+
+  const sections = [];
+  sections.push(
+    ui.row(
+      {
+        key: "side-head",
+        w: "full",
+        h: 48,
+        pl: atEnd ? 8 : 46,
+        pr: atEnd ? 46 : 8,
+        gap: 4,
+        align: "center",
+      },
+      headParts
+    )
+  );
+  sections.push(
+    ui.box(
+      { key: "side-search", w: "full", px: 6, pb: 4 },
+      [
+        ui.field({
+          key: "query",
+          editor: state.searchEditor,
+          placeholder: "Filter files…",
+          size: "small",
+          variant: "filter",
+          icon: "magnifying-glass",
+          clearable: (state.query || "").length > 0,
+          w: "full",
+        }),
+      ]
+    )
+  );
+
+  if (!commentsView) {
+    const percent = files.length ? Math.round((stats.viewed / files.length) * 100) : 0;
+    sections.push(
+      ui.row(
+        { key: "side-progress", w: "full", px: 10, pb: 6, gap: 8, align: "center" },
+        [
+          ui.box({ key: "track", grow: 1, h: 4, radius: 2, fill: "surface-3" }, [
+            ui.box({
+              key: "fill",
+              w: `${Math.max(0, Math.min(100, percent))}%`,
+              h: 4,
+              radius: 2,
+              fill: "accent",
+            }),
+          ]),
+          ui.text(`${stats.viewed} / ${files.length}`, {
+            key: "label",
+            size: 10,
+            color: "text-faint",
+            tabular: true,
+            shrink: false,
+          }),
+        ]
+      )
+    );
+  }
+  sections.push(ui.divider({ key: "side-div", color: "border-weak" }));
+
+  const treeVersion = `${state.sideVer}:${state.settings.treeDensity}:${state.settings.treeView}`;
+  sections.push(
+    ui.virtualList({
+      key: "tree",
+      w: "full",
+      grow: 1,
+      minH: 0,
+      count: rows.length,
+      estimatedRowHeight: metrics.height,
+      version: treeVersion,
+      rowKey: function (index) {
+        return rows[index] ? rows[index].key : String(index);
+      },
+      renderRow: function (index) {
+        return treeRow(scope, rows[index], metrics, commentsView);
+      },
+    })
+  );
+
+  return ui.col(
+    { key: "sidebar", w: "full", h: "full", fill: "bg-weak", minW: 0 },
+    sections
+  );
+};
+
+/** @param {Scope} scope */
+function treeRow(scope, row, metrics, commentsView) {
+  const ui = scope.ui;
+  const state = scope.state;
+  const actions = scope.actions;
+  if (!row) {
+    return ui.box({ key: "empty-row", h: metrics.height });
+  }
+  if (row.kind === "section") {
+    return ui.row(
+      {
+        key: row.key,
+        w: "full",
+        h: metrics.height,
+        px: 6,
+        gap: 6,
+        align: "center",
+        fill: "bg-weak",
+        onPress: function () {
+          actions.toggleGroup(row.group.key);
+        },
+      },
+      [
+        ui.icon(row.group.collapsed ? "rb-chevron-right" : "rb-chevron-down", {
+          key: "caret",
+          size: 12,
+          color: "text-weak",
+        }),
+        ui.text(row.group.title, {
+          key: "title",
+          size: metrics.font,
+          weight: "semibold",
+          color: "text-weak",
+          grow: 1,
+          minW: 0,
+          truncate: true,
+        }),
+        ui.text(String(row.group.count), {
+          key: "count",
+          size: metrics.font,
+          color: "text-faint",
+          tabular: true,
+        }),
+      ]
+    );
+  }
+
+  const indent = 6 + row.depth * metrics.indent;
+  if (row.kind === "folder") {
+    const node = row.node;
+    const files = node.files || [];
+    let viewedCount = 0;
+    for (let index = 0; index < files.length; index++) {
+      if (state.viewed[files[index].path] === files[index].viewedKey) {
+        viewedCount++;
+      }
+    }
+    const checked = files.length > 0 && viewedCount === files.length;
+    const indeterminate = viewedCount > 0 && !checked;
+    const left = ui.row(
+      {
+        key: "main",
+        grow: 1,
+        minW: 0,
+        h: metrics.height,
+        pl: indent,
+        gap: 4,
+        align: "center",
+        radius: 4,
+        onPress: function () {
+          actions.toggleFolder(row.key);
+        },
+      },
+      [
+        ui.icon(row.closed ? "rb-chevron-right" : "rb-chevron-down", {
+          key: "caret",
+          size: 12,
+          color: "text-weak",
+        }),
+        ui.icon("rb-folder", { key: "icon", size: 14, color: "text-weak" }),
+        ui.text(node.name, {
+          key: "name",
+          size: metrics.font,
+          color: "text-base",
+          truncate: true,
+          grow: 1,
+          minW: 0,
+        }),
+      ]
+    );
+    const parts = [left];
+    if (!commentsView) {
+      parts.push(
+        ui.checkbox({
+          key: "check",
+          text: "",
+          checked: checked,
+          indeterminate: indeterminate,
+          onChange: function (event) {
+            actions.setViewedMany(files, !!(event && event.checked === true));
+          },
+        })
+      );
+    }
+    return ui.row(
+      { key: row.key, w: "full", h: metrics.height, pr: 6, gap: 2, align: "center" },
+      parts
+    );
+  }
+
+  // File row.
+  const file = row.file;
+  const selected = file.path === state.selected;
+  const viewed = state.viewed[file.path] === file.viewedKey;
+  const missing = file.patch === "";
+  const mainParts = [
+    ui.box({ key: "spacer", w: 12, h: 12, shrink: false }),
+    ui.icon("file:" + row.node.name, { key: "icon", size: 14, color: "text-weak" }),
+    ui.text(row.node.name, {
+      key: "name",
+      size: metrics.font,
+      weight: selected ? "medium" : "regular",
+      color: selected ? "text-strong" : "text-base",
+      truncate: true,
+      grow: 1,
+      minW: 0,
+    }),
+  ];
+  if (!missing) {
+    mainParts.push(
+      ui.text(STATUS_LETTER[file.status] || "M", {
+        key: "status",
+        size: 10,
+        weight: "semibold",
+        color: STATUS_COLOR[file.status] || "text-weak",
+        shrink: false,
+      })
+    );
+    mainParts.push(
+      ui.text(`+${file.additions}`, {
+        key: "add",
+        size: 10,
+        mono: true,
+        color: "status-success",
+        shrink: false,
+      })
+    );
+    mainParts.push(
+      ui.text(`-${file.deletions}`, {
+        key: "del",
+        size: 10,
+        mono: true,
+        color: "status-danger",
+        shrink: false,
+      })
+    );
+  } else {
+    mainParts.push(
+      ui.text("not in diff", {
+        key: "missing",
+        size: 10,
+        color: "text-faint",
+        shrink: false,
+      })
+    );
+  }
+  const left = ui.row(
+    {
+      key: "main",
+      grow: 1,
+      minW: 0,
+      h: metrics.height,
+      pl: indent,
+      gap: 4,
+      align: "center",
+      radius: 4,
+      fill: selected ? "surface-selected" : undefined,
+      hover: selected ? undefined : "surface-hover",
+      hoverTransition: 0,
+      onPress: function () {
+        actions.select(file.path);
+      },
+    },
+    mainParts
+  );
+  const parts = [left];
+  if (!commentsView) {
+    parts.push(
+      ui.checkbox({
+        key: "check",
+        text: "",
+        checked: viewed,
+        onChange: function (event) {
+          actions.toggleViewed(file, !!(event && event.checked === true));
+        },
+      })
+    );
+  }
+  return ui.row(
+    { key: row.key, w: "full", h: metrics.height, pr: 6, gap: 2, align: "center" },
+    parts
+  );
+}
+
+// --- Main area --------------------------------------------------------------------------------
+
+/** @param {Scope} scope */
+view.main = function (scope) {
+  const ui = scope.ui;
+  const state = scope.state;
+  const actions = scope.actions;
+  const commentsView = state.mode === "comments";
+  const snapshot = state.snapshot;
+  const children = [toolbar(scope), ui.divider({ key: "tb-div", color: "border-base" })];
+
+  const loading = state.phase === "loading" || state.phase === "idle";
+  const failed = state.phase === "error";
+  const body = [];
+
+  if (failed) {
+    body.push(errorState(scope));
+  } else if (loading || !snapshot) {
+    body.push(loadingState(scope));
+  } else {
+    const stream = model.buildStreamRows(state);
+    const rows = stream.rows;
+    state.rowIndexByPath = stream.indexByPath;
+    if (!rows.length) {
+      body.push(
+        ui.col(
+          {
+            key: "empty",
+            w: "full",
+            grow: 1,
+            align: "center",
+            justify: "center",
+            gap: 8,
+          },
+          [
+            ui.icon("rb-comment", { key: "i", size: 20, color: "text-weak" }),
+            ui.text(commentsView ? "No comments in this review yet." : "No changes in this mode.", {
+              key: "t",
+              size: 12,
+              color: "text-weak",
+            }),
+          ]
+        )
+      );
+    } else {
+      const streamVersion = `${state.mainVer}:${state.settings.wrap ? 1 : 0}`;
+      body.push(
+        ui.virtualList({
+          key: "stream",
+          w: "full",
+          grow: 1,
+          minH: 0,
+          count: rows.length,
+          estimatedRowHeight: 20,
+          version: streamVersion,
+          rowKey: function (index) {
+            return rows[index] ? rows[index].key : String(index);
+          },
+          renderRow: function (index) {
+            return streamRow(scope, rows[index]);
+          },
+          scrollToIndex:
+            state.scrollTarget >= 0 && state.scrollTarget < rows.length
+              ? state.scrollTarget
+              : undefined,
+          onVisibleRows: function (event) {
+            if (event && event.first != null) {
+              state.topRow = event.first;
+            }
+          },
+        })
+      );
+    }
+    if (state.composer) {
+      body.push(composer(scope));
+    }
+  }
+
+  children.push(ui.col({ key: "body", w: "full", grow: 1, minH: 0, minW: 0 }, body));
+  return ui.col(
+    { key: "main-col", w: "full", h: "full", grow: 1, minW: 0, minH: 0, fill: "bg-base" },
+    children
+  );
+};
+
+/** @param {Scope} scope */
+function loadingState(scope) {
+  const ui = scope.ui;
+  return ui.col(
+    { key: "loading", w: "full", grow: 1, align: "center", justify: "center", gap: 10 },
+    [ui.loader({ key: "l", size: 20 }), ui.text("Loading changes…", { key: "t", size: 12, color: "text-weak" })]
+  );
+}
+
+/** @param {Scope} scope */
+function errorState(scope) {
+  const ui = scope.ui;
+  const state = scope.state;
+  const actions = scope.actions;
+  return ui.col(
+    { key: "failed", w: "full", grow: 1, align: "center", justify: "center", gap: 10, px: 20 },
+    [
+      ui.text("Could not load changes", { key: "t", size: 13, weight: "medium", color: "text-strong" }),
+      ui.text(state.error || "Request failed", { key: "e", size: 11, mono: true, color: "text-weak", wrap: true, maxLines: 6 }),
+      ui.button({
+        key: "retry",
+        text: "Retry",
+        size: "small",
+        variant: "outline",
+        onPress: function () {
+          actions.reload();
+        },
+      }),
+    ]
+  );
+}
+
+/** @param {Scope} scope */
+function toolbar(scope) {
+  const ui = scope.ui;
+  const state = scope.state;
+  const snapshot = state.snapshot;
+  const actions = scope.actions;
+  const compact = (scope.props.width || 800) < 560;
+  const parts = [];
+
+  parts.push(
+    ui.select({
+      key: "mode",
+      label: "Diff mode",
+      value: state.mode,
+      options: [
+        { value: "working", label: "Working tree" },
+        { value: "branch", label: "Branch changes" },
+        { value: "comments", label: "Commented files" },
+      ],
+      w: compact ? 132 : 160,
+      onChange: function (event) {
+        if (event && event.value) {
+          actions.changeMode(event.value);
+        }
+      },
+    })
+  );
+
+  if (snapshot && state.mode !== "working" && snapshot.baseOptions && snapshot.baseOptions.length) {
+    const defaultRef =
+      snapshot.baseRef || (snapshot.baseOptions[0] && snapshot.baseOptions[0].ref) || "";
+    const options = [{ value: "", label: `Default (${defaultRef})` }];
+    let known = !state.base;
+    for (let index = 0; index < snapshot.baseOptions.length; index++) {
+      const option = snapshot.baseOptions[index];
+      if (option.ref === state.base) {
+        known = true;
+      }
+      options.push({
+        value: option.ref,
+        label: option.ref + (option.group === "default" ? " · default" : ""),
+      });
+    }
+    if (!known) {
+      options.push({ value: state.base, label: state.base });
+    }
+    parts.push(
+      ui.select({
+        key: "base",
+        label: "Base branch",
+        value: state.base || "",
+        options: options,
+        w: compact ? 140 : 200,
+        onChange: function (event) {
+          actions.changeBase(event && event.value ? event.value : "");
+        },
+      })
+    );
+  }
+
+  if (snapshot) {
+    if (state.mode === "working") {
+      parts.push(ui.text("Uncommitted", { key: "meta", size: 10, color: "text-faint" }));
+    } else {
+      const head = String(snapshot.head || "").slice(0, 8);
+      parts.push(
+        ui.text(`← ${head}${snapshot.dirty ? " *" : ""}`, {
+          key: "meta",
+          size: 10,
+          mono: true,
+          color: snapshot.dirty ? "text-interactive" : "text-faint",
+          help: `${snapshot.base}..${snapshot.head}`,
+          shrink: false,
+        })
+      );
+    }
+  }
+
+  parts.push(ui.spacer({ key: "spacer" }));
+
+  if (snapshot && snapshot.files) {
+    const stats = model.stats(state);
+    if (!compact) {
+      parts.push(
+        ui.text(`${stats.files} files`, { key: "s-files", size: 11, color: "text-weak", shrink: false })
+      );
+      parts.push(
+        ui.text(`+${stats.additions}`, {
+          key: "s-add",
+          size: 11,
+          color: "status-success",
+          tabular: true,
+          shrink: false,
+        })
+      );
+      parts.push(
+        ui.text(`-${stats.deletions}`, {
+          key: "s-del",
+          size: 11,
+          color: "status-danger",
+          tabular: true,
+          shrink: false,
+        })
+      );
+      if (state.mode === "comments") {
+        parts.push(
+          ui.text(`${stats.unresolvedFiles} unresolved`, {
+            key: "s-unres",
+            size: 11,
+            color: "text-weak",
+            shrink: false,
+          })
+        );
+        parts.push(
+          ui.text(`${stats.resolvedFiles} resolved`, {
+            key: "s-res",
+            size: 11,
+            color: "text-weak",
+            shrink: false,
+          })
+        );
+      } else {
+        parts.push(
+          ui.text(`${stats.viewed} viewed`, {
+            key: "s-viewed",
+            size: 11,
+            color: "text-weak",
+            shrink: false,
+          })
+        );
+        if (stats.open) {
+          parts.push(
+            ui.text(`${stats.open} open`, {
+              key: "s-open",
+              size: 11,
+              color: "text-weak",
+              shrink: false,
+            })
+          );
+        }
+      }
+    }
+  }
+
+  parts.push(
+    ui.iconButton({
+      key: "settings",
+      icon: "rb-settings",
+      size: "small",
+      variant: "ghost",
+      label: "Review settings",
+      help: "Review settings",
+      onPress: function () {
+        actions.openSettings();
+      },
+    })
+  );
+
+  const sidebarOpened = scope.sidebarOpened !== false;
+  const atEnd = scope.sidebarSide === "end";
+  return ui.row(
+    {
+      key: "toolbar",
+      w: "full",
+      h: 48,
+      pl: !sidebarOpened && !atEnd ? 46 : 8,
+      pr: !sidebarOpened && atEnd ? 46 : 8,
+      gap: 8,
+      align: "center",
+      fill: "bg-base",
+    },
+    parts
+  );
+}
+
+// --- Stream rows ------------------------------------------------------------------------------
+
+/** @param {Scope} scope */
+function streamRow(scope, row) {
+  if (!row) {
+    return scope.ui.box({ key: "empty-stream-row", h: 1 });
+  }
+  if (row.kind === "header") {
+    return fileHeader(scope, row);
+  }
+  if (row.kind === "separator") {
+    return separatorRow(scope, row);
+  }
+  if (row.kind === "line") {
+    return lineRow(scope, row);
+  }
+  if (row.kind === "thread") {
+    return threadRow(scope, row);
+  }
+  if (row.kind === "detached-label") {
+    return detachedLabelRow(scope, row);
+  }
+  return scope.ui.box({ key: row.key, h: 1 });
+}
+
+/** @param {Scope} scope */
+function fileHeader(scope, row) {
+  const ui = scope.ui;
+  const state = scope.state;
+  const actions = scope.actions;
+  const file = row.file;
+  const selected = file.path === state.selected;
+  const parts = [];
+
+  parts.push(
+    ui.iconButton({
+      key: "collapse",
+      icon: row.collapsed ? "rb-chevron-right" : "rb-chevron-down",
+      size: "small",
+      variant: "ghost",
+      label: row.collapsed ? "Expand file" : "Collapse file",
+      help: row.collapsed ? "Expand file" : "Collapse file",
+      onPress: function () {
+        actions.toggleCollapsed(file.path);
+      },
+    })
+  );
+  if (!row.commentsView) {
+    parts.push(
+      ui.checkbox({
+        key: "viewed",
+        text: "",
+        checked: row.viewed,
+        onChange: function (event) {
+          actions.toggleViewed(file, !!(event && event.checked === true));
+        },
+      })
+    );
+  }
+  parts.push(
+    ui.text(file.path, {
+      key: "path",
+      size: 12,
+      weight: "medium",
+      color: "text-base",
+      truncate: true,
+      grow: 1,
+      minW: 0,
+    })
+  );
+  if (file.prevPath) {
+    parts.push(
+      ui.text(`← ${file.prevPath}`, {
+        key: "prev",
+        size: 11,
+        color: "text-weak",
+        truncate: true,
+        maxW: 160,
+        shrink: true,
+      })
+    );
+  }
+  if (row.commentsView) {
+    const unresolved = row.threads.some(function (thread) {
+      return thread.status !== "resolved";
+    });
+    parts.push(
+      ui.text(unresolved ? "UNRESOLVED" : "RESOLVED", {
+        key: "group",
+        size: 9,
+        weight: "bold",
+        color: unresolved ? "text-interactive" : "text-faint",
+        tracking: 0.04,
+        shrink: false,
+      })
+    );
+  }
+  if (row.missing) {
+    parts.push(ui.text("not in diff", { key: "missing", size: 10, color: "text-faint", shrink: false }));
+  }
+  parts.push(
+    ui.text(`+${file.additions}`, {
+      key: "add",
+      size: 11,
+      mono: true,
+      color: "status-success",
+      shrink: false,
+    })
+  );
+  parts.push(
+    ui.text(`-${file.deletions}`, {
+      key: "del",
+      size: 11,
+      mono: true,
+      color: "status-danger",
+      shrink: false,
+    })
+  );
+  if (row.openCount) {
+    parts.push(
+      ui.text(`${row.openCount} open`, {
+        key: "open",
+        size: 11,
+        color: "text-faint",
+        shrink: false,
+      })
+    );
+  }
+
+  const bar = ui.row(
+    {
+      key: "bar",
+      w: "full",
+      h: 30,
+      px: 8,
+      gap: 8,
+      align: "center",
+      fill: selected ? "surface-selected" : "surface-1",
+      onPress: function () {
+        actions.select(file.path);
+      },
+    },
+    parts
+  );
+  return ui.col({ key: row.key, w: "full", shrink: false }, [
+    bar,
+    ui.divider({ key: "div", color: "border-weak" }),
+  ]);
+}
+
+/** @param {Scope} scope */
+function separatorRow(scope, row) {
+  const ui = scope.ui;
+  return ui.row(
+    { key: row.key, w: "full", h: 24, align: "center", justify: "center" },
+    [
+      ui.text(`${row.count} unmodified ${row.count === 1 ? "line" : "lines"}`, {
+        key: "t",
+        size: 10,
+        color: "text-faint",
+      }),
+    ]
+  );
+}
+
+/** @param {Scope} scope */
+function detachedLabelRow(scope, row) {
+  const ui = scope.ui;
+  return ui.row(
+    { key: row.key, w: "full", h: 24, pl: 58, align: "center" },
+    [
+      ui.text("Not in the current diff", {
+        key: "t",
+        size: 10,
+        color: "text-faint",
+      }),
+    ]
+  );
+}
+
+/** @param {Scope} scope */
+function lineRow(scope, row) {
+  const ui = scope.ui;
+  const state = scope.state;
+  const actions = scope.actions;
+  const file = row.file;
+  const dark = scope.dark;
+  const theme = dark ? "dark" : "light";
+  const key = model.tokenKey(state, file, theme);
+  let entry = state.tokens.get(key);
+  if (!entry) {
+    scope.ensureTokens(file, dark);
+    entry = null;
+  }
+  const lineTokens = entry && entry.lines ? entry.lines[row.lineIdx] : null;
+  const kind = row.diffKind;
+  const fill = kind === "add" ? addFill(ui, dark) : kind === "del" ? delFill(ui, dark) : undefined;
+
+  const numBase = {
+    size: 11,
+    mono: true,
+    tabular: true,
+    color: "text-faint",
+    textAlign: "right",
+    w: 34,
+    lineHeight: 20,
+    shrink: false,
+  };
+  const gutter = ui.row(
+    {
+      key: "gutter",
+      w: 82,
+      shrink: false,
+      align: "center",
+      cursor: "pointer",
+      role: "button",
+      label: "Comment on line " + (row.newLine || row.oldLine),
+      help: "Leave a comment",
+      hover: "surface-hover",
+      hoverTransition: 0,
+      onPress: function () {
+        if (row.newLine > 0) {
+          actions.startComment(file, row.newLine, "additions", row.text);
+        } else {
+          actions.startComment(file, row.oldLine, "deletions", row.text);
+        }
+      },
+    },
+    [
+      ui.text(row.oldLine > 0 ? String(row.oldLine) : "", textStyle(numBase, { key: "old" })),
+      ui.text(row.newLine > 0 ? String(row.newLine) : "", textStyle(numBase, { key: "new" })),
+      ui.text(kind === "add" ? "+" : kind === "del" ? "-" : " ", {
+        key: "sign",
+        size: 12,
+        mono: true,
+        lineHeight: 20,
+        w: 14,
+        textAlign: "center",
+        shrink: false,
+        color: kind === "add" ? "status-success" : kind === "del" ? "status-danger" : "text-faint",
+      }),
+    ]
+  );
+
+  let content;
+  if (lineTokens && lineTokens.length) {
+    const items = [];
+    for (let index = 0; index < lineTokens.length; index++) {
+      const token = lineTokens[index];
+      items.push({
+        text: token[0],
+        color: token[1],
+        mono: true,
+        italic: (token[2] & 1) === 1,
+        bold: (token[2] & 2) === 2,
+      });
+    }
+    content = ui.rich(items, {
+      key: "code",
+      grow: 1,
+      minW: 0,
+      mono: true,
+      size: 12,
+      lineHeight: 20,
+      wrap: state.settings.wrap,
+      noWrap: !state.settings.wrap,
+      selectable: true,
+    });
+  } else {
+    content = ui.text(row.text === "" ? " " : row.text, {
+      key: "code",
+      grow: 1,
+      minW: 0,
+      mono: true,
+      size: 12,
+      lineHeight: 20,
+      color: "text-base",
+      wrap: state.settings.wrap,
+      noWrap: !state.settings.wrap,
+      selectable: true,
+    });
+  }
+
+  return ui.row(
+    {
+      key: row.key,
+      w: "full",
+      minH: 20,
+      h: state.settings.wrap ? undefined : 20,
+      gap: 6,
+      align: "center",
+      fill: fill,
+      clip: true,
+      shrink: false,
+    },
+    [gutter, content]
+  );
+}
+
+/** @param {Scope} scope */
+function threadRow(scope, row) {
+  const ui = scope.ui;
+  const actions = scope.actions;
+  const thread = row.thread;
+  const open = thread.status === "open";
+  const title =
+    thread.status === "resolved" ? "Resolved" : thread.status === "stale" ? "Needs re-review" : "Comment";
+  const resolvedBy =
+    thread.resolvedBy === "agent" ? "by agent" : thread.resolvedBy === "user" ? "by you" : "";
+  const head = [
+    ui.text(title, { key: "title", size: 12, weight: "medium", color: "text-base", shrink: false }),
+  ];
+  if (resolvedBy) {
+    head.push(ui.text(resolvedBy, { key: "by", size: 11, color: "text-weak", shrink: false }));
+  }
+  if (row.detached) {
+    head.push(
+      ui.text(`line ${thread.line}`, { key: "line", size: 10, mono: true, color: "text-faint", shrink: false })
+    );
+  }
+  head.push(ui.spacer({ key: "spacer" }));
+  if (open) {
+    head.push(
+      ui.button({
+        key: "resolve",
+        text: "Resolve",
+        size: "small",
+        variant: "ghost",
+        onPress: function () {
+          actions.resolve(thread.id);
+        },
+      })
+    );
+  } else {
+    head.push(
+      ui.button({
+        key: "reopen",
+        text: "Reopen",
+        size: "small",
+        variant: "ghost",
+        onPress: function () {
+          actions.reopen(thread.id);
+        },
+      })
+    );
+  }
+  head.push(
+    ui.iconButton({
+      key: "delete",
+      icon: "rb-trash",
+      size: "small",
+      variant: "ghost",
+      color: "status-danger",
+      label: "Delete this comment",
+      help: "Delete this comment",
+      onPress: function () {
+        actions.deleteThread(thread.id);
+      },
+    })
+  );
+
+  const card = [ui.row({ key: "head", w: "full", px: 10, py: 6, gap: 8, align: "center" }, head)];
+  const messages = thread.messages || [];
+  for (let index = 0; index < messages.length; index++) {
+    const message = messages[index];
+    card.push(ui.divider({ key: `div-${index}`, color: "border-weak" }));
+    if (message.author === "system") {
+      card.push(
+        ui.box({ key: `msg-${index}`, w: "full", px: 10, py: 6 }, [
+          ui.text(message.text || "", { size: 11, color: "text-weak", wrap: true }),
+        ])
+      );
+    } else {
+      const agent = message.author === "agent";
+      card.push(
+        ui.col({ key: `msg-${index}`, w: "full", px: 10, py: 7, gap: 4 }, [
+          ui.row({ key: "meta", w: "full", gap: 6, align: "center" }, [
+            ui.box(
+              {
+                key: "avatar",
+                w: 18,
+                h: 18,
+                radius: 9,
+                fill: agent ? "surface-3" : "accent",
+                align: "center",
+                justify: "center",
+                shrink: false,
+              },
+              [
+                ui.text(model.authorInitial(message.author), {
+                  key: "initial",
+                  size: 9,
+                  weight: "bold",
+                  color: agent ? "text-base" : "text-on-accent",
+                }),
+              ]
+            ),
+            ui.text(model.authorLabel(message.author), {
+              key: "author",
+              size: 11,
+              color: "text-weak",
+              shrink: false,
+            }),
+            ui.text(model.formatTime(message.createdAt), {
+              key: "time",
+              size: 10,
+              color: "text-faint",
+              tabular: true,
+              shrink: false,
+            }),
+          ]),
+          ui.markdown({
+            key: "md",
+            source: message.text || "",
+            size: 12,
+            lineHeight: 18,
+            w: "full",
+            selectable: true,
+          }),
+        ])
+      );
+    }
+  }
+
+  if (open) {
+    const editor = actions.replyEditor(thread.id);
+    card.push(ui.divider({ key: "div-reply", color: "border-weak" }));
+    card.push(
+      ui.row({ key: "reply", w: "full", px: 10, py: 8, gap: 6, align: "end" }, [
+        ui.field({
+          key: "field",
+          editor: editor,
+          multiline: true,
+          placeholder: "Reply or ask the agent…",
+          size: "small",
+          grow: 1,
+          minW: 0,
+          minH: 40,
+        }),
+        ui.button({
+          key: "send",
+          text: "Reply",
+          size: "small",
+          variant: "outline",
+          onPress: function () {
+            actions.reply(thread.id);
+          },
+        }),
+      ])
+    );
+  }
+
+  return ui.col({ key: row.key, w: "full", pl: 54, pr: 8, py: 4, shrink: false }, [
+    ui.col(
+      {
+        key: "card",
+        w: "full",
+        fill: "surface-1",
+        border: thread.status === "stale" ? "status-warning" : "border-base",
+        borderWidth: 1,
+        radius: 6,
+        gap: 0,
+        clip: true,
+        opacity: thread.status === "resolved" ? 0.78 : 1,
+      },
+      card
+    ),
+  ]);
+}
+
+/** @param {Scope} scope */
+function composer(scope) {
+  const ui = scope.ui;
+  const state = scope.state;
+  const actions = scope.actions;
+  const draft = state.composer;
+  return ui.col(
+    {
+      key: "composer",
+      w: "full",
+      px: 12,
+      py: 8,
+      gap: 6,
+      fill: "surface-1",
+      border: "border-base",
+      borderWidth: 1,
+      radius: 8,
+    },
+    [
+      ui.row({ key: "meta", w: "full", gap: 8, align: "center" }, [
+        ui.text("New comment", { key: "title", size: 11, weight: "semibold", color: "text-weak", shrink: false }),
+        ui.text(`${draft.file}:${draft.line}`, {
+          key: "path",
+          size: 11,
+          mono: true,
+          color: "text-faint",
+          truncate: true,
+          grow: 1,
+          minW: 0,
+        }),
+      ]),
+      ui.field({
+        key: "field",
+        editor: draft.editor,
+        multiline: true,
+        placeholder: "Leave a comment for the agent…",
+        size: "small",
+        w: "full",
+        minH: 48,
+      }),
+      ui.row({ key: "actions", w: "full", gap: 6, align: "center", justify: "end" }, [
+        ui.button({
+          key: "cancel",
+          text: "Cancel",
+          size: "small",
+          variant: "ghost",
+          onPress: function () {
+            actions.cancelComment();
+          },
+        }),
+        ui.button({
+          key: "send",
+          text: "Comment",
+          size: "small",
+          variant: "primary",
+          onPress: function () {
+            actions.submitComment();
+          },
+        }),
+      ]),
+    ]
+  );
+}
+
+module.exports = view;
