@@ -989,49 +989,39 @@ function fileHeader(scope, row) {
 }
 
 /** @param {Scope} scope */
-let separatorSources = {};
-
-function separatorSource(dark) {
-  const key = dark ? "d" : "l";
-  if (separatorSources[key]) {
-    return separatorSources[key];
-  }
-  const color = dark ? "#ffffff" : "#000000";
-  const opacity = dark ? "0.07" : "0.06";
-  const step = 4;
-  const width = 2400;
-  const height = 24;
-  let path = "";
-  for (let column = 0; column < width / step; column++) {
-    for (let row = 0; row < height / step; row++) {
-      if ((column + row) % 2 !== 0) {
-        continue;
-      }
-      const x = column * step;
-      const y = row * step;
-      path += `M${x} ${y}h${step}v${step}h-${step}z`;
-    }
-  }
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><path d="${path}" fill="${color}" fill-opacity="${opacity}"/></svg>`;
-  const src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
-  separatorSources[key] = src;
-  return src;
-}
-
 /** @param {Scope} scope */
 function separatorRow(scope, row) {
   const ui = scope.ui;
+  const dark = scope.dark;
+  const hatch = ui.hex(dark ? "#ffffff12" : "#00000010");
+  const clear = ui.hex(dark ? "#ffffff00" : "#00000000");
+  const width = scope.props.width || 1000;
+  const step = 8;
+  const columns = Math.max(60, Math.min(240, Math.round(width / step)));
+  const pixelRows = 3;
+  const pixelHeight = 24 / pixelRows;
+  const gridRows = [];
+  for (let r = 0; r < pixelRows; r++) {
+    const cells = [];
+    for (let c = 0; c < columns; c++) {
+      cells.push(
+        ui.box({
+          key: `p${c}`,
+          grow: 1,
+          h: pixelHeight,
+          shrink: false,
+          fill: (c + r) % 2 === 0 ? hatch : clear,
+        })
+      );
+    }
+    gridRows.push(
+      ui.row({ key: `r${r}`, w: "full", h: pixelHeight, gap: 0, align: "stretch", shrink: false }, cells)
+    );
+  }
   return ui.box(
     { key: row.key, w: "full", h: 24, align: "center", justify: "center", clip: true },
     [
-      ui.image({
-        key: "grid",
-        src: separatorSource(scope.dark),
-        w: "full",
-        h: 24,
-        fit: "cover",
-        fadeIn: false,
-      }),
+      ui.col({ key: "grid", w: "full", h: 24, gap: 0, clip: true }, gridRows),
       ui.text(`${row.count} unmodified ${row.count === 1 ? "line" : "lines"}`, {
         key: "t",
         size: 10,
