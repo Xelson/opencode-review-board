@@ -19,6 +19,7 @@ const view = {};
  * @property {boolean} [sidebarOpen]
  * @property {boolean} [fullscreen]
  * @property {string} [keyPrefix]
+ * @property {number} [streamWidth]
  */
 
 
@@ -993,30 +994,39 @@ function fileHeader(scope, row) {
 function separatorRow(scope, row) {
   const ui = scope.ui;
   const dark = scope.dark;
-  const hatch = ui.hex(dark ? "#ffffff12" : "#00000010");
-  const clear = ui.hex(dark ? "#ffffff00" : "#00000000");
-  const width = scope.props.width || 2000;
+  const hatch = ui.hex(dark ? "#ffffff0c" : "#0000000a");
   const step = 8;
-  const columns = Math.max(260, Math.ceil(width / step));
+  const width = scope.streamWidth || scope.props.width || 1600;
+  const columns = Math.max(1, Math.ceil(width / step) + 2);
   const pixelRows = 3;
   const pixelHeight = 24 / pixelRows;
   const gridRows = [];
   for (let r = 0; r < pixelRows; r++) {
+    const offset = r % 2;
     const cells = [];
-    for (let c = 0; c < columns; c++) {
+    for (let c = offset; c < columns; c += 2) {
       cells.push(
         ui.box({
           key: `p${c}`,
           w: step,
           h: pixelHeight,
           shrink: false,
-          fill: (c + r) % 2 === 0 ? hatch : clear,
+          fill: hatch,
         })
       );
     }
     gridRows.push(
       ui.row(
-        { key: `r${r}`, w: "full", h: pixelHeight, gap: 0, align: "stretch", shrink: false, clip: true },
+        {
+          key: `r${r}`,
+          w: "full",
+          h: pixelHeight,
+          gap: step,
+          pl: offset ? step : 0,
+          align: "stretch",
+          shrink: false,
+          clip: true,
+        },
         cells
       )
     );

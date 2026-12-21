@@ -804,7 +804,14 @@ function updateScroll(env, state, key, patch) {
     return;
   }
   state.scrollInfo[key] = next;
-  state.signal.Fire();
+  if (state.scrollFireScheduled) {
+    return;
+  }
+  state.scrollFireScheduled = true;
+  task.defer(function () {
+    state.scrollFireScheduled = false;
+    state.signal.Fire();
+  });
 }
 
 // --- State ------------------------------------------------------------------------------------
@@ -939,6 +946,7 @@ function createState(env, props) {
     replyEditors: {},
     rowIndexByPath: {},
     scrollInfo: {},
+    scrollFireScheduled: false,
     scrollTarget: -1,
     initialScroll: false,
     loadedOnce: false,
@@ -993,6 +1001,10 @@ function buildPanel(env, v, state, props, dark, scope, fullscreen, keyPrefix) {
   scope.fullscreen = fullscreen === true;
   const prefix = keyPrefix || "review-board";
   scope.keyPrefix = prefix;
+  const panelWidth = props.width || 800;
+  scope.streamWidth = fullscreen
+    ? Math.max(panelWidth, 2000)
+    : Math.max(160, panelWidth - (scope.sidebarOpen ? state.sidebarWidth || 0 : 0) - 16);
 
   const sideVer = `${state.sideVer}:${dark ? "d" : "l"}:${state.settings.treeDensity}:${state.settings.treeView}:${searchVersion(state)}`;
   const mainVer = `${state.mainVer}:${dark ? "d" : "l"}:${state.settings.wrap}:${state.settings.treeView}:${
