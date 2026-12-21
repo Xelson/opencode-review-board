@@ -1009,6 +1009,7 @@ function separatorRow(scope, row) {
           key: `p${c}`,
           grow: 1,
           h: pixelHeight,
+          minW: 0,
           shrink: false,
           fill: (c + r) % 2 === 0 ? hatch : clear,
         })
@@ -1018,17 +1019,37 @@ function separatorRow(scope, row) {
       ui.row({ key: `r${r}`, w: "full", h: pixelHeight, gap: 0, align: "stretch", shrink: false }, cells)
     );
   }
-  return ui.box(
-    { key: row.key, w: "full", h: 24, align: "center", justify: "center", clip: true },
-    [
-      ui.col({ key: "grid", w: "full", h: 24, gap: 0, clip: true }, gridRows),
-      ui.text(`${row.count} unmodified ${row.count === 1 ? "line" : "lines"}`, {
-        key: "t",
-        size: 10,
-        color: "text-faint",
-      }),
-    ]
-  );
+  return ui.box({ key: row.key, w: "full", h: 24, clip: true }, [
+    ui.col(
+      {
+        key: "grid",
+        pin: { left: 0, top: 0, right: 0, bottom: 0 },
+        w: "full",
+        h: 24,
+        minW: 0,
+        gap: 0,
+        clip: true,
+      },
+      gridRows
+    ),
+    ui.row(
+      {
+        key: "label",
+        pin: { left: 0, top: 0, right: 0, bottom: 0 },
+        w: "full",
+        h: 24,
+        justify: "center",
+        align: "center",
+      },
+      [
+        ui.text(`${row.count} unmodified ${row.count === 1 ? "line" : "lines"}`, {
+          key: "t",
+          size: 10,
+          color: "text-faint",
+        }),
+      ]
+    ),
+  ]);
 }
 
 /** @param {Scope} scope */
