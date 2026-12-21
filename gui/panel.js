@@ -773,6 +773,40 @@ function ensureTokens(env, state, file, dark) {
   });
 }
 
+function updateScroll(env, state, key, patch) {
+  const previous = state.scrollInfo[key] || {
+    fy: 0,
+    maxY: 0,
+    first: 0,
+    visible: 0,
+    total: 0,
+    scrolled: false,
+  };
+  const next = Object.assign({}, previous);
+  let changed = false;
+  for (const field in patch) {
+    if (!Object.prototype.hasOwnProperty.call(patch, field)) {
+      continue;
+    }
+    const value = patch[field];
+    if (field === "fy") {
+      const fy = Math.max(0, Math.min(1, typeof value === "number" ? value : 0));
+      if (Math.abs((next.fy || 0) - fy) > 0.0008) {
+        next.fy = fy;
+        changed = true;
+      }
+    } else if (next[field] !== value) {
+      next[field] = value;
+      changed = true;
+    }
+  }
+  if (!changed) {
+    return;
+  }
+  state.scrollInfo[key] = next;
+  state.signal.Fire();
+}
+
 // --- State ------------------------------------------------------------------------------------
 
 function createActions(env, state) {
@@ -848,6 +882,9 @@ function createActions(env, state) {
         env.Dialog.Close();
       }
     },
+    setScroll: function (key, patch) {
+      updateScroll(env, state, key, patch);
+    },
     toggleSidebar: function () {
       toggleSidebar(env, state);
     },
@@ -901,6 +938,7 @@ function createState(env, props) {
     composerEditor: null,
     replyEditors: {},
     rowIndexByPath: {},
+    scrollInfo: {},
     scrollTarget: -1,
     initialScroll: false,
     loadedOnce: false,
@@ -954,6 +992,7 @@ function buildPanel(env, v, state, props, dark, scope, fullscreen, keyPrefix) {
   scope.sidebarOpen = state.sidebarOpen !== false;
   scope.fullscreen = fullscreen === true;
   const prefix = keyPrefix || "review-board";
+  scope.keyPrefix = prefix;
 
   const sideVer = `${state.sideVer}:${dark ? "d" : "l"}:${state.settings.treeDensity}:${state.settings.treeView}:${searchVersion(state)}`;
   const mainVer = `${state.mainVer}:${dark ? "d" : "l"}:${state.settings.wrap}:${state.settings.treeView}:${
@@ -963,10 +1002,18 @@ function buildPanel(env, v, state, props, dark, scope, fullscreen, keyPrefix) {
   const sidebar = v.Memo(`${prefix}-side`, sideVer, function () {
     return view.sidebar(scope);
   });
+  const sidebarPane = env.ui.box(
+    { key: `${prefix}-side-pane`, w: "full", h: "full", minW: 0, minH: 0 },
+    [sidebar, view.scrollbar(scope, "tree")]
+  );
   const main = v.Memo(`${prefix}-main`, mainVer, function () {
     return view.main(scope);
   });
-  const parts = [main];
+  const streamPane = env.ui.box(
+    { key: `${prefix}-stream-pane`, w: "full", grow: 1, minW: 0, minH: 0 },
+    [main, view.scrollbar(scope, "stream")]
+  );
+  const parts = [streamPane];
   if (state.composer) {
     const draft = state.composer;
     const composerKey = `${composerVersion(state)}:${dark ? "d" : "l"}:${draft.kind}:${draft.file}:${draft.line}`;
@@ -999,12 +1046,19 @@ function buildPanel(env, v, state, props, dark, scope, fullscreen, keyPrefix) {
             }
           },
         },
-        [sidebar, mainColumn]
+        [sidebarPane, mainColumn]
       )
     : mainColumn;
 
+  const toolbarVer = `${state.mainVer}:${dark ? "d" : "l"}:${Math.round(props.width || 0)}:${
+    state.sidebarOpen ? 1 : 0
+  }:${state.mode}:${state.base}`;
+  const toolbarNode = v.Memo(`${prefix}-toolbar`, toolbarVer, function () {
+    return view.toolbar(scope);
+  });
+
   return env.ui.col({ key: "review-board-root", w: "full", h: "full", fill: "bg-base" }, [
-    view.toolbar(scope),
+    toolbarNode,
     env.ui.divider({ key: "toolbar-div", color: "border-base" }),
     body,
   ]);

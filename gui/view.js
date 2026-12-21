@@ -18,6 +18,7 @@ const view = {};
  * @property {(file: any, dark: boolean) => void} ensureTokens
  * @property {boolean} [sidebarOpen]
  * @property {boolean} [fullscreen]
+ * @property {string} [keyPrefix]
  */
 
 
@@ -201,12 +202,15 @@ view.sidebar = function (scope) {
   sections.push(ui.divider({ key: "side-div", color: "border-weak" }));
 
   const treeVersion = `${state.sideVer}:${state.settings.treeDensity}:${state.settings.treeView}`;
+  const prefix = scope.keyPrefix || "review-board";
+  const treeScrollKey = `${prefix}:tree`;
   sections.push(
     ui.virtualList({
-      key: "tree",
+      key: `${prefix}-tree`,
       w: "full",
       grow: 1,
       minH: 0,
+      pr: 6,
       count: rows.length,
       estimatedRowHeight: metrics.height,
       version: treeVersion,
@@ -215,6 +219,23 @@ view.sidebar = function (scope) {
       },
       renderRow: function (index) {
         return treeRow(scope, rows[index], metrics, commentsView);
+      },
+      onScroll: function (event) {
+        if (event && typeof event.fy === "number") {
+          actions.setScroll(treeScrollKey, { fy: event.fy, maxY: event.maxY || 0, scrolled: true });
+        }
+      },
+      onVisibleRows: function (event) {
+        if (!event) {
+          return;
+        }
+        const first = event.first != null ? event.first : 0;
+        const last = event.last != null ? event.last : first;
+        actions.setScroll(treeScrollKey, {
+          first: first,
+          visible: Math.max(1, last - first),
+          total: rows.length,
+        });
       },
     })
   );
@@ -330,7 +351,7 @@ function treeRow(scope, row, metrics, commentsView) {
       );
     }
     return ui.row(
-      { key: row.key, w: "full", h: metrics.height, pr: 6, gap: 2, align: "center" },
+      { key: row.key, w: "full", h: metrics.height, pr: 8, gap: 6, align: "center" },
       parts
     );
   }
@@ -424,7 +445,7 @@ function treeRow(scope, row, metrics, commentsView) {
     );
   }
   return ui.row(
-    { key: row.key, w: "full", h: metrics.height, pr: 6, gap: 2, align: "center" },
+    { key: row.key, w: "full", h: metrics.height, pr: 8, gap: 6, align: "center" },
     parts
   );
 }
@@ -506,12 +527,15 @@ view.main = function (scope) {
         const editor = state.replyEditors[entry.threadId];
         rowVersions[entry.index] = editor ? editor.Version() : 0;
       }
+      const prefix = scope.keyPrefix || "review-board";
+      const streamScrollKey = `${prefix}:stream`;
       body.push(
         ui.virtualList({
-          key: "stream",
+          key: `${prefix}-stream`,
           w: "full",
           grow: 1,
           minH: 0,
+          pr: 8,
           count: rows.length,
           estimatedRowHeight: 20,
           version: streamVersion,
@@ -526,10 +550,25 @@ view.main = function (scope) {
             state.scrollTarget >= 0 && state.scrollTarget < rows.length
               ? state.scrollTarget
               : undefined,
+          onScroll: function (event) {
+            if (event && typeof event.fy === "number") {
+              actions.setScroll(streamScrollKey, { fy: event.fy, maxY: event.maxY || 0, scrolled: true });
+            }
+          },
           onVisibleRows: function (event) {
-            if (event && event.first != null) {
+            if (!event) {
+              return;
+            }
+            if (event.first != null) {
               state.topRow = event.first;
             }
+            const first = event.first != null ? event.first : 0;
+            const last = event.last != null ? event.last : first;
+            actions.setScroll(streamScrollKey, {
+              first: first,
+              visible: Math.max(1, last - first),
+              total: rows.length,
+            });
           },
         })
       );
@@ -857,7 +896,7 @@ function fileHeader(scope, row) {
       key: "path",
       size: 12,
       weight: "medium",
-      color: "text-base",
+      color: "text-strong",
       truncate: true,
       grow: 1,
       minW: 0,
@@ -922,6 +961,7 @@ function fileHeader(scope, row) {
     );
   }
 
+  const dark = scope.dark;
   const bar = ui.row(
     {
       key: "bar",
@@ -930,7 +970,12 @@ function fileHeader(scope, row) {
       px: 8,
       gap: 8,
       align: "center",
-      fill: selected ? "surface-selected" : "surface-1",
+      fill: selected
+        ? ui.hex(dark ? "#343b4d" : "#d2dcef")
+        : ui.hex(dark ? "#26262b" : "#e2e2e8"),
+      border: ui.hex(dark ? "#3c3c45" : "#c8c8d0"),
+      borderWidth: 1,
+      radius: 4,
       onPress: function () {
         actions.select(file.path);
       },
@@ -946,16 +991,29 @@ function fileHeader(scope, row) {
 /** @param {Scope} scope */
 function separatorRow(scope, row) {
   const ui = scope.ui;
-  return ui.row(
-    { key: row.key, w: "full", h: 24, align: "center", justify: "center" },
-    [
-      ui.text(`${row.count} unmodified ${row.count === 1 ? "line" : "lines"}`, {
-        key: "t",
-        size: 10,
-        color: "text-faint",
-      }),
-    ]
-  );
+  const dark = scope.dark;
+  const hatch = ui.hex(dark ? "#ffffff0d" : "#0000000a");
+  const clear = ui.hex(dark ? "#ffffff00" : "#00000000");
+  const columns = [];
+  for (let index = 0; index < 120; index++) {
+    columns.push(ui.box({ key: `v${index}`, grow: 1, h: 24, fill: index % 2 === 0 ? hatch : clear }));
+  }
+  const bands = [];
+  for (let index = 0; index < 6; index++) {
+    bands.push(ui.box({ key: `h${index}`, w: "full", grow: 1, fill: index % 2 === 0 ? hatch : clear }));
+  }
+  return ui.box({ key: row.key, w: "full", h: 24, align: "center", justify: "center", clip: true }, [
+    ui.row(
+      { key: "grid-v", pin: { left: 0, top: 0, right: 0, bottom: 0 }, w: "full", h: 24, gap: 0, clip: true },
+      columns
+    ),
+    ui.col({ key: "grid-h", pin: { left: 0, top: 0, right: 0, bottom: 0 }, w: "full", h: 24, gap: 0, clip: true }, bands),
+    ui.text(`${row.count} unmodified ${row.count === 1 ? "line" : "lines"}`, {
+      key: "t",
+      size: 10,
+      color: "text-faint",
+    }),
+  ]);
 }
 
 /** @param {Scope} scope */
@@ -1333,5 +1391,57 @@ function composer(scope) {
 
 view.toolbar = toolbar;
 view.composer = composer;
+
+/** Thin always-visible scrollbar overlay for one of the panel's virtual lists. */
+view.scrollbar = function (scope, name) {
+  const ui = scope.ui;
+  const state = scope.state;
+  const prefix = scope.keyPrefix || "review-board";
+  const key = `${prefix}:${name}`;
+  const info = state.scrollInfo[key];
+  if (!info) {
+    return ui.box({ key: `${prefix}-${name}-sb`, w: 0, h: 0 });
+  }
+  const total = info.total || 0;
+  const visible = info.visible || 0;
+  const overflowing = info.maxY > 0 || (total > 0 && visible > 0 && visible < total);
+  if (!overflowing) {
+    return ui.box({ key: `${prefix}-${name}-sb`, w: 0, h: 0 });
+  }
+  let fy = 0;
+  if (info.scrolled) {
+    fy = info.fy || 0;
+  } else if (total > visible) {
+    fy = (info.first || 0) / Math.max(1, total - visible);
+  }
+  fy = Math.max(0, Math.min(1, fy));
+  const ratio = total > 0 && visible > 0 ? visible / total : 0.1;
+  const thumb = Math.max(4, Math.min(100, ratio * 100));
+  const dark = scope.dark;
+  return ui.col(
+    {
+      key: `${prefix}-${name}-sb`,
+      pin: { right: 1, top: 2, bottom: 2 },
+      w: 8,
+      gap: 0,
+      align: "center",
+      fill: ui.hex(dark ? "#ffffff12" : "#0000000d"),
+      radius: 4,
+    },
+    [
+      ui.spacer({ key: "top", grow: Math.max(0.0001, fy) }),
+      ui.box({
+        key: "thumb",
+        w: 6,
+        h: `${thumb.toFixed(2)}%`,
+        minH: 18,
+        radius: 3,
+        shrink: false,
+        fill: ui.hex(dark ? "#ffffff44" : "#00000036"),
+      }),
+      ui.spacer({ key: "bottom", grow: Math.max(0.0001, 1 - fy) }),
+    ]
+  );
+};
 
 module.exports = view;
