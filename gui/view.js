@@ -989,31 +989,56 @@ function fileHeader(scope, row) {
 }
 
 /** @param {Scope} scope */
+let separatorSources = {};
+
+function separatorSource(dark) {
+  const key = dark ? "d" : "l";
+  if (separatorSources[key]) {
+    return separatorSources[key];
+  }
+  const color = dark ? "#ffffff" : "#000000";
+  const opacity = dark ? "0.07" : "0.06";
+  const step = 4;
+  const width = 2400;
+  const height = 24;
+  let path = "";
+  for (let column = 0; column < width / step; column++) {
+    for (let row = 0; row < height / step; row++) {
+      if ((column + row) % 2 !== 0) {
+        continue;
+      }
+      const x = column * step;
+      const y = row * step;
+      path += `M${x} ${y}h${step}v${step}h-${step}z`;
+    }
+  }
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><path d="${path}" fill="${color}" fill-opacity="${opacity}"/></svg>`;
+  const src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+  separatorSources[key] = src;
+  return src;
+}
+
+/** @param {Scope} scope */
 function separatorRow(scope, row) {
   const ui = scope.ui;
-  const dark = scope.dark;
-  const hatch = ui.hex(dark ? "#ffffff0d" : "#0000000a");
-  const clear = ui.hex(dark ? "#ffffff00" : "#00000000");
-  const columns = [];
-  for (let index = 0; index < 120; index++) {
-    columns.push(ui.box({ key: `v${index}`, grow: 1, h: 24, fill: index % 2 === 0 ? hatch : clear }));
-  }
-  const bands = [];
-  for (let index = 0; index < 6; index++) {
-    bands.push(ui.box({ key: `h${index}`, w: "full", grow: 1, fill: index % 2 === 0 ? hatch : clear }));
-  }
-  return ui.box({ key: row.key, w: "full", h: 24, align: "center", justify: "center", clip: true }, [
-    ui.row(
-      { key: "grid-v", pin: { left: 0, top: 0, right: 0, bottom: 0 }, w: "full", h: 24, gap: 0, clip: true },
-      columns
-    ),
-    ui.col({ key: "grid-h", pin: { left: 0, top: 0, right: 0, bottom: 0 }, w: "full", h: 24, gap: 0, clip: true }, bands),
-    ui.text(`${row.count} unmodified ${row.count === 1 ? "line" : "lines"}`, {
-      key: "t",
-      size: 10,
-      color: "text-faint",
-    }),
-  ]);
+  return ui.box(
+    { key: row.key, w: "full", h: 24, align: "center", justify: "center", clip: true },
+    [
+      ui.image({
+        key: "grid",
+        src: separatorSource(scope.dark),
+        w: "full",
+        h: 24,
+        fit: "cover",
+        fadeIn: false,
+      }),
+      ui.text(`${row.count} unmodified ${row.count === 1 ? "line" : "lines"}`, {
+        key: "t",
+        size: 10,
+        color: "text-faint",
+      }),
+    ]
+  );
 }
 
 /** @param {Scope} scope */
