@@ -995,9 +995,9 @@ function separatorRow(scope, row) {
   const dark = scope.dark;
   const hatch = ui.hex(dark ? "#ffffff12" : "#00000010");
   const clear = ui.hex(dark ? "#ffffff00" : "#00000000");
-  const width = scope.props.width || 1000;
+  const width = scope.props.width || 2000;
   const step = 8;
-  const columns = Math.max(60, Math.min(240, Math.round(width / step)));
+  const columns = Math.max(260, Math.ceil(width / step));
   const pixelRows = 3;
   const pixelHeight = 24 / pixelRows;
   const gridRows = [];
@@ -1007,16 +1007,18 @@ function separatorRow(scope, row) {
       cells.push(
         ui.box({
           key: `p${c}`,
-          grow: 1,
+          w: step,
           h: pixelHeight,
-          minW: 0,
           shrink: false,
           fill: (c + r) % 2 === 0 ? hatch : clear,
         })
       );
     }
     gridRows.push(
-      ui.row({ key: `r${r}`, w: "full", h: pixelHeight, gap: 0, align: "stretch", shrink: false }, cells)
+      ui.row(
+        { key: `r${r}`, w: "full", h: pixelHeight, gap: 0, align: "stretch", shrink: false, clip: true },
+        cells
+      )
     );
   }
   return ui.box({ key: row.key, w: "full", h: 24, clip: true }, [
