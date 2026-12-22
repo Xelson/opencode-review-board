@@ -154,6 +154,7 @@ function applyLoaded(env, state, value, mode, base) {
   state.phase = "ready";
   state.error = null;
   state.loading = false;
+  state.topRow = 0;
 
   const viewKey = model.viewKey(mode, snapshot.id);
   const allowed = mode === "comments" ? commentModeFiles(state) : snapshot.files || [];
@@ -530,6 +531,10 @@ function toggleFolder(env, state, folderKey) {
 }
 
 function composerEditor(env, state) {
+  if (env.composerEditor) {
+    state.composerEditor = env.composerEditor;
+    return env.composerEditor;
+  }
   if (!state.composerEditor) {
     state.composerEditor = env.ctx.CreateEditor("");
   }
@@ -539,7 +544,10 @@ function composerEditor(env, state) {
 function replyEditor(env, state, threadID) {
   let editor = state.replyEditors[threadID];
   if (!editor) {
-    editor = env.ctx.CreateEditor("");
+    editor =
+      env.replyEditorPool && env.replyEditorPool.length
+        ? env.replyEditorPool.pop()
+        : env.ctx.CreateEditor("");
     state.replyEditors[threadID] = editor;
   }
   return editor;
@@ -945,6 +953,7 @@ function createState(env, props) {
     composerEditor: null,
     replyEditors: {},
     rowIndexByPath: {},
+    topRow: 0,
     scrollInfo: {},
     scrollFireScheduled: false,
     scrollTarget: -1,
@@ -958,12 +967,8 @@ function createState(env, props) {
   };
   state.signal = env.ctx.CreateSignal();
   state.actions = createActions(env, state);
-  state.searchEditor = env.ctx.CreateEditor("");
-  state.searchEditor.Changed.Connect(function (text) {
-    state.query = text || "";
-    state.treeScrollTarget = -1;
-    bumpSide(state);
-  });
+  state.searchEditor = env.searchEditor || env.ctx.CreateEditor("");
+  state.composerEditor = env.composerEditor || null;
   return state;
 }
 
@@ -1021,9 +1026,15 @@ function buildPanel(env, v, state, props, dark, scope, fullscreen, keyPrefix) {
   const main = v.Memo(`${prefix}-main`, mainVer, function () {
     return view.main(scope);
   });
+  const streamParts = [main];
+  const stickyHeader = view.stickyHeader(scope);
+  if (stickyHeader) {
+    streamParts.push(stickyHeader);
+  }
+  streamParts.push(view.scrollbar(scope, "stream"));
   const streamPane = env.ui.box(
     { key: `${prefix}-stream-pane`, w: "full", grow: 1, minW: 0, minH: 0 },
-    [main, view.scrollbar(scope, "stream")]
+    streamParts
   );
   const parts = [streamPane];
   if (state.composer) {

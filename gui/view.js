@@ -75,6 +75,8 @@ view.sidebar = function (scope) {
       state.groupsCache[viewKey] = collapsedGroups;
     }
   }
+  const query = ((state.searchEditor && state.searchEditor.Text()) || "").trim();
+  state.query = query;
   const built = model.treeGroups({
     files: files,
     threads: state.threads,
@@ -82,14 +84,13 @@ view.sidebar = function (scope) {
     settings: state.settings,
     commentsView: commentsView,
     collapsed: collapsedGroups,
-    query: state.query,
+    query: query,
     groupViewed: state.settings.groupViewed,
   });
   const closed = viewKey ? state.closedByView[viewKey] || {} : {};
   const rows = model.buildTreeRows(built.groups, state.settings.treeView, closed);
   const metrics = DENSITY[state.settings.treeDensity] || DENSITY.compact;
   const stats = model.stats(state);
-  const query = (state.query || "").trim();
 
   const headParts = [];
   headParts.push(
@@ -166,7 +167,7 @@ view.sidebar = function (scope) {
   sections.push(
     ui.col({ key: "side-search", w: "full", px: 6, pb: 4 }, [
       ui.field({
-        key: "query",
+        key: "review-board-filter",
         editor: state.searchEditor,
         variant: "filter",
         placeholder: "Filter files…",
@@ -223,7 +224,12 @@ view.sidebar = function (scope) {
       },
       onScroll: function (event) {
         if (event && typeof event.fy === "number") {
-          actions.setScroll(treeScrollKey, { fy: event.fy, maxY: event.maxY || 0, scrolled: true });
+          actions.setScroll(treeScrollKey, {
+            fy: event.fy,
+            maxY: event.maxY || 0,
+            scrolled: true,
+            atTop: !(event.y > 0),
+          });
         }
       },
       onVisibleRows: function (event) {
@@ -553,7 +559,12 @@ view.main = function (scope) {
               : undefined,
           onScroll: function (event) {
             if (event && typeof event.fy === "number") {
-              actions.setScroll(streamScrollKey, { fy: event.fy, maxY: event.maxY || 0, scrolled: true });
+              actions.setScroll(streamScrollKey, {
+                fy: event.fy,
+                maxY: event.maxY || 0,
+                scrolled: true,
+                atTop: !(event.y > 0),
+              });
             }
           },
           onVisibleRows: function (event) {
@@ -1439,6 +1450,47 @@ function composer(scope) {
 
 view.toolbar = toolbar;
 view.composer = composer;
+
+/** The file header pinned at the top of the diff stream for the first visible row's file. */
+view.stickyHeader = function (scope) {
+  const state = scope.state;
+  const cached = state.rowsCache;
+  if (!cached || !cached.rows || !cached.rows.length || state.phase !== "ready") {
+    return null;
+  }
+  const prefix = scope.keyPrefix || "review-board";
+  const info = state.scrollInfo[`${prefix}:stream`];
+  const top = Math.max(0, Math.min(state.topRow || 0, cached.rows.length - 1));
+  if (top === 0 && (!info || info.atTop !== false)) {
+    return null;
+  }
+  const rows = cached.rows;
+  let index = top;
+  while (index > 0 && rows[index].kind !== "header") {
+    index--;
+  }
+  const row = rows[index];
+  if (!row || row.kind !== "header") {
+    return null;
+  }
+  const ui = scope.ui;
+  const stickyRow = Object.assign({}, row, { key: `sticky:${row.key}` });
+  const version = `${row.key}:${state.selected || ""}:${row.viewed ? 1 : 0}:${row.collapsed ? 1 : 0}:${
+    row.openCount || 0
+  }:${scope.dark ? "d" : "l"}:${row.file.additions || 0}:${row.file.deletions || 0}`;
+  return scope.view.Memo(`${prefix}-sticky-header-node`, version, function () {
+    return ui.box(
+      {
+        key: `${prefix}-sticky-header`,
+        pin: { left: 0, top: 0, right: 8 },
+        w: "full",
+        h: 31,
+        clip: true,
+      },
+      [fileHeader(scope, stickyRow)]
+    );
+  });
+};
 
 /** Thin always-visible scrollbar overlay for one of the panel's virtual lists. */
 view.scrollbar = function (scope, name) {

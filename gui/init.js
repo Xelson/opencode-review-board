@@ -15,6 +15,14 @@ module.exports = plugin.defineWindow((ctx) => {
   const Toast = ctx.GetService("Toast");
   const Dialog = ctx.GetService("Dialog");
 
+  // Editors allocated during setup keep stable host slots across renders and hot reloads.
+  const searchEditor = ctx.CreateEditor("");
+  const composerEditor = ctx.CreateEditor("");
+  const replyEditorPool = [];
+  for (let index = 0; index < 8; index++) {
+    replyEditorPool.push(ctx.CreateEditor(""));
+  }
+
   const prefsValue = Store.Value("prefs", {
     modes: {},
     bases: {},
@@ -36,6 +44,9 @@ module.exports = plugin.defineWindow((ctx) => {
     states: new Map(),
     cache: new Map(),
     panel: panel,
+    searchEditor: searchEditor,
+    composerEditor: composerEditor,
+    replyEditorPool: replyEditorPool,
   };
 
   env.prefs = {

@@ -446,6 +446,42 @@ for (const expected of ["splitPane", "virtualList", "select", "iconButton", "che
   assert.ok(types.has(expected), `expected ${expected} in ${[...types].join(", ")}`)
 }
 
+// Filtering reads the editor text during render (filter fields do not fire Changed).
+stateRef.searchEditor.SetText("readme")
+tree = panel.render(env, fakeView, {
+  sessionId: "ses_1",
+  directory: "repo",
+  width: 900,
+  height: 700,
+  active: true,
+})
+let filterCountText = false
+walk(tree, (node) => {
+  if (node.type === "text" && node.args[0] === "1 / 3") filterCountText = true
+})
+assert.ok(filterCountText, "filter input narrows the tree by current editor text")
+stateRef.searchEditor.SetText("")
+
+// A scrolled stream pins the current file's header at the top.
+stateRef.topRow = 1
+stateRef.scrollInfo["review-board:stream"] = { atTop: false, fy: 0.1 }
+tree = panel.render(env, fakeView, {
+  sessionId: "ses_1",
+  directory: "repo",
+  width: 900,
+  height: 700,
+  active: true,
+})
+let stickyHeader = false
+walk(tree, (node) => {
+  if (node.type === "box" && node.args[0] && node.args[0].key === "review-board-sticky-header") {
+    stickyHeader = true
+  }
+})
+assert.ok(stickyHeader, "file header sticks to the top of the stream")
+stateRef.topRow = 0
+stateRef.scrollInfo = {}
+
 // Select a file and mark it viewed.
 stateRef.actions.select("src/b.ts")
 stateRef.actions.toggleViewed(stateRef.snapshot.files.find((file) => file.path === "src/a.ts"), true)
