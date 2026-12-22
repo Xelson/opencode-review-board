@@ -16,12 +16,23 @@ module.exports = plugin.defineWindow((ctx) => {
   const Dialog = ctx.GetService("Dialog");
 
   // Editors allocated during setup keep stable host slots across renders and hot reloads.
-  const searchEditor = ctx.CreateEditor("");
-  const composerEditor = ctx.CreateEditor("");
-  const replyEditorPool = [];
-  for (let index = 0; index < 8; index++) {
-    replyEditorPool.push(ctx.CreateEditor(""));
+  // The panel and its fullscreen dialog are separate live surfaces, so each gets its own
+  // editors: two fields sharing one TextEdit conflict over focus and edits.
+  function createEditorSet() {
+    const replies = [];
+    for (let index = 0; index < 8; index++) {
+      replies.push(ctx.CreateEditor(""));
+    }
+    return {
+      search: ctx.CreateEditor(""),
+      composer: ctx.CreateEditor(""),
+      replies: replies,
+    };
   }
+  const editorSets = {
+    panel: createEditorSet(),
+    fullscreen: createEditorSet(),
+  };
 
   const prefsValue = Store.Value("prefs", {
     modes: {},
@@ -44,9 +55,7 @@ module.exports = plugin.defineWindow((ctx) => {
     states: new Map(),
     cache: new Map(),
     panel: panel,
-    searchEditor: searchEditor,
-    composerEditor: composerEditor,
-    replyEditorPool: replyEditorPool,
+    editorSets: editorSets,
   };
 
   env.prefs = {

@@ -530,34 +530,61 @@ function toggleFolder(env, state, folderKey) {
   bumpSide(state);
 }
 
-function composerEditor(env, state) {
-  if (env.composerEditor) {
-    state.composerEditor = env.composerEditor;
-    return env.composerEditor;
-  }
-  if (!state.composerEditor) {
-    state.composerEditor = env.ctx.CreateEditor("");
-  }
-  return state.composerEditor;
+function surfaceName(surface) {
+  return surface === "fullscreen" ? "fullscreen" : "panel";
 }
 
-function replyEditor(env, state, threadID) {
-  let editor = state.replyEditors[threadID];
+function surfaceState(env, state, surface) {
+  const key = surfaceName(surface);
+  if (!state.surfaces) {
+    state.surfaces = {};
+  }
+  let entry = state.surfaces[key];
+  if (entry) {
+    return entry;
+  }
+  const set = env.editorSets && env.editorSets[key];
+  const search = set && set.search ? set.search : env.ctx.CreateEditor("");
+  const composer = set && set.composer ? set.composer : env.ctx.CreateEditor("");
+  let pool = null;
+  if (set && set.replies) {
+    pool = set.replies;
+  } else if (key === "panel" && env.replyEditorPool) {
+    pool = env.replyEditorPool;
+  }
+  entry = {
+    search: search,
+    composer: composer,
+    replyEditors: {},
+    replyPool: pool,
+  };
+  state.surfaces[key] = entry;
+  return entry;
+}
+
+function composerEditor(env, state, surface) {
+  return surfaceState(env, state, surface).composer;
+}
+
+function replyEditor(env, state, threadID, surface) {
+  const entry = surfaceState(env, state, surface);
+  let editor = entry.replyEditors[threadID];
   if (!editor) {
     editor =
-      env.replyEditorPool && env.replyEditorPool.length
-        ? env.replyEditorPool.pop()
+      entry.replyPool && entry.replyPool.length
+        ? entry.replyPool.pop()
         : env.ctx.CreateEditor("");
-    state.replyEditors[threadID] = editor;
+    entry.replyEditors[threadID] = editor;
   }
   return editor;
 }
 
-function replyStamp(state) {
+function replyStamp(env, state, surface) {
+  const entry = surfaceState(env, state, surface);
   let stamp = "";
-  for (const id in state.replyEditors) {
-    if (Object.prototype.hasOwnProperty.call(state.replyEditors, id)) {
-      stamp += `${id}:${state.replyEditors[id].Version()};`;
+  for (const id in entry.replyEditors) {
+    if (Object.prototype.hasOwnProperty.call(entry.replyEditors, id)) {
+      stamp += `${id}:${entry.replyEditors[id].Version()};`;
     }
   }
   return stamp;
@@ -576,8 +603,9 @@ function threadByID(state, threadID) {
   return null;
 }
 
-function reply(env, state, threadID) {
-  const editor = state.replyEditors[threadID];
+function reply(env, state, threadID, surface) {
+  const entry = surfaceState(env, state, surface);
+  const editor = entry.replyEditors[threadID];
   const id = ownerOf(state, threadID);
   if (!editor || !id) {
     return;
@@ -656,31 +684,37 @@ function deleteThread(env, state, threadID) {
   });
 }
 
-function openComposer(env, state, draft) {
-  const editor = composerEditor(env, state);
+function openComposer(env, state, draft, surface) {
+  const key = surfaceName(surface);
+  const editor = composerEditor(env, state, key);
   editor.SetText("");
-  state.composer = Object.assign({ editor: editor }, draft);
+  state.composer = Object.assign({ editor: editor, surface: key }, draft);
   bumpMain(state);
   task.delay(0.03, function () {
-    if (state.composer && state.composer.editor) {
-      state.composer.editor.Focus();
+    if (state.composer && state.composer.surface === key) {
+      editor.Focus();
     }
   });
 }
 
-function startComment(env, state, file, line, side, lineText) {
+function startComment(env, state, file, line, side, lineText, surface) {
   const snapshot = state.snapshot;
   if (!snapshot || !file) {
     return;
   }
-  openComposer(env, state, {
-    kind: "comment",
-    file: file.path,
-    line: line,
-    side: side,
-    viewedKey: file.viewedKey,
-    lineText: lineText || "",
-  });
+  openComposer(
+    env,
+    state,
+    {
+      kind: "comment",
+      file: file.path,
+      line: line,
+      side: side,
+      viewedKey: file.viewedKey,
+      lineText: lineText || "",
+    },
+    surface
+  );
 }
 
 function cancelComment(env, state) {
@@ -697,7 +731,8 @@ function submitComment(env, state) {
   if (!composer || !snapshot) {
     return;
   }
-  const text = composer.editor.Text().trim();
+  const editor = composerEditor(env, state, composer.surface);
+  const text = editor.Text().trim();
   if (!text) {
     return;
   }
@@ -850,8 +885,8 @@ function createActions(env, state) {
     toggleFolder: function (key) {
       toggleFolder(env, state, key);
     },
-    startComment: function (file, line, side, lineText) {
-      startComment(env, state, file, line, side, lineText);
+    startComment: function (file, line, side, lineText, surface) {
+      startComment(env, state, file, line, side, lineText, surface);
     },
     cancelComment: function () {
       cancelComment(env, state);
@@ -859,11 +894,11 @@ function createActions(env, state) {
     submitComment: function () {
       submitComment(env, state);
     },
-    replyEditor: function (threadID) {
-      return replyEditor(env, state, threadID);
+    replyEditor: function (threadID, surface) {
+      return replyEditor(env, state, threadID, surface);
     },
-    reply: function (threadID) {
-      reply(env, state, threadID);
+    reply: function (threadID, surface) {
+      reply(env, state, threadID, surface);
     },
     resolve: function (threadID) {
       resolve(env, state, threadID);
@@ -950,6 +985,7 @@ function createState(env, props) {
     loadSeq: 0,
     refreshTimer: null,
     reloadTimer: null,
+    surfaces: {},
     composerEditor: null,
     replyEditors: {},
     rowIndexByPath: {},
@@ -967,8 +1003,10 @@ function createState(env, props) {
   };
   state.signal = env.ctx.CreateSignal();
   state.actions = createActions(env, state);
-  state.searchEditor = env.searchEditor || env.ctx.CreateEditor("");
-  state.composerEditor = env.composerEditor || null;
+  const baseSurface = surfaceState(env, state, "panel");
+  state.searchEditor = baseSurface.search;
+  state.composerEditor = baseSurface.composer;
+  state.replyEditors = baseSurface.replyEditors;
   return state;
 }
 
@@ -984,12 +1022,14 @@ function ensureState(env, props) {
   return state;
 }
 
-function searchVersion(state) {
-  return state.searchEditor ? state.searchEditor.Version() : 0;
+function searchVersion(env, state, surface) {
+  const editor = surfaceState(env, state, surface).search;
+  return editor ? editor.Version() : 0;
 }
 
-function composerVersion(state) {
-  return state.composerEditor ? state.composerEditor.Version() : 0;
+function composerVersion(env, state, surface) {
+  const editor = surfaceState(env, state, surface).composer;
+  return editor ? editor.Version() : 0;
 }
 
 function buildPanel(env, v, state, props, dark, scope, fullscreen, keyPrefix) {
@@ -1006,15 +1046,22 @@ function buildPanel(env, v, state, props, dark, scope, fullscreen, keyPrefix) {
   scope.fullscreen = fullscreen === true;
   const prefix = keyPrefix || "review-board";
   scope.keyPrefix = prefix;
+  const surfaceKey = surfaceName(fullscreen === true ? "fullscreen" : "panel");
+  scope.surfaceKey = surfaceKey;
+  scope.editorSet = surfaceState(env, state, surfaceKey);
   const panelWidth = props.width || 800;
   scope.streamWidth = fullscreen
     ? Math.max(panelWidth, 2000)
     : Math.max(160, panelWidth - (scope.sidebarOpen ? state.sidebarWidth || 0 : 0) - 16);
 
-  const sideVer = `${state.sideVer}:${dark ? "d" : "l"}:${state.settings.treeDensity}:${state.settings.treeView}:${searchVersion(state)}`;
+  const sideVer = `${state.sideVer}:${dark ? "d" : "l"}:${state.settings.treeDensity}:${state.settings.treeView}:${searchVersion(
+    env,
+    state,
+    surfaceKey
+  )}`;
   const mainVer = `${state.mainVer}:${dark ? "d" : "l"}:${state.settings.wrap}:${state.settings.treeView}:${
     props.width || 0
-  }:${replyStamp(state)}`;
+  }:${replyStamp(env, state, surfaceKey)}`;
 
   const sidebar = v.Memo(`${prefix}-side`, sideVer, function () {
     return view.sidebar(scope);
@@ -1037,9 +1084,11 @@ function buildPanel(env, v, state, props, dark, scope, fullscreen, keyPrefix) {
     streamParts
   );
   const parts = [streamPane];
-  if (state.composer) {
+  if (state.composer && surfaceName(state.composer.surface) === surfaceKey) {
     const draft = state.composer;
-    const composerKey = `${composerVersion(state)}:${dark ? "d" : "l"}:${draft.kind}:${draft.file}:${draft.line}`;
+    const composerKey = `${composerVersion(env, state, surfaceKey)}:${dark ? "d" : "l"}:${draft.kind}:${
+      draft.file
+    }:${draft.line}`;
     parts.push(
       v.Memo(`${prefix}-composer`, composerKey, function () {
         return view.composer(scope);
@@ -1098,11 +1147,14 @@ function renderPanel(env, v, props, fullscreen, memoKey, keyPrefix) {
   const dark = v.dark === true;
   const width = Math.round(props.width || 0);
   const height = Math.round(props.height || 0);
+  const surfaceKey = surfaceName(fullscreen === true ? "fullscreen" : "panel");
   const version = `${state.signal.Version()}:${dark ? "d" : "l"}:${width}:${height}:${
     props.active ? 1 : 0
   }:${state.sidebarOpen ? 1 : 0}:${Math.round(state.sidebarWidth || 0)}:${searchVersion(
-    state
-  )}:${composerVersion(state)}:${replyStamp(state)}`;
+    env,
+    state,
+    surfaceKey
+  )}:${composerVersion(env, state, surfaceKey)}:${replyStamp(env, state, surfaceKey)}`;
   return v.Memo(memoKey, version, function () {
     const scope = {};
     return buildPanel(env, v, state, props, dark, scope, fullscreen, keyPrefix);

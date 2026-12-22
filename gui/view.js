@@ -20,6 +20,8 @@ const view = {};
  * @property {boolean} [fullscreen]
  * @property {string} [keyPrefix]
  * @property {number} [streamWidth]
+ * @property {string} [surfaceKey]
+ * @property {any} [editorSet]
  */
 
 
@@ -75,7 +77,8 @@ view.sidebar = function (scope) {
       state.groupsCache[viewKey] = collapsedGroups;
     }
   }
-  const query = ((state.searchEditor && state.searchEditor.Text()) || "").trim();
+  const searchEditor = (scope.editorSet && scope.editorSet.search) || state.searchEditor;
+  const query = ((searchEditor && searchEditor.Text()) || "").trim();
   state.query = query;
   const built = model.treeGroups({
     files: files,
@@ -168,7 +171,7 @@ view.sidebar = function (scope) {
     ui.col({ key: "side-search", w: "full", px: 6, pb: 4 }, [
       ui.field({
         key: "review-board-filter",
-        editor: state.searchEditor,
+        editor: searchEditor,
         variant: "filter",
         placeholder: "Filter files…",
       }),
@@ -529,9 +532,11 @@ view.main = function (scope) {
     } else {
       const streamVersion = `${state.mainVer}:${state.settings.wrap ? 1 : 0}`;
       const rowVersions = new Array(rows.length);
+      const replyEditors =
+        (scope.editorSet && scope.editorSet.replyEditors) || state.replyEditors || {};
       for (let index = 0; index < stream.threadRows.length; index++) {
         const entry = stream.threadRows[index];
-        const editor = state.replyEditors[entry.threadId];
+        const editor = replyEditors[entry.threadId];
         rowVersions[entry.index] = editor ? editor.Version() : 0;
       }
       const prefix = scope.keyPrefix || "review-board";
@@ -1132,9 +1137,9 @@ function lineRow(scope, row) {
       hoverTransition: 0,
       onPress: function () {
         if (row.newLine > 0) {
-          actions.startComment(file, row.newLine, "additions", row.text);
+          actions.startComment(file, row.newLine, "additions", row.text, scope.surfaceKey);
         } else {
-          actions.startComment(file, row.oldLine, "deletions", row.text);
+          actions.startComment(file, row.oldLine, "deletions", row.text, scope.surfaceKey);
         }
       },
     },
@@ -1335,7 +1340,7 @@ function threadRow(scope, row) {
   }
 
   if (open) {
-    const editor = actions.replyEditor(thread.id);
+    const editor = actions.replyEditor(thread.id, scope.surfaceKey);
     card.push(ui.divider({ key: "div-reply", color: "border-weak" }));
     card.push(
       ui.row({ key: "reply", w: "full", px: 10, py: 8, gap: 6, align: "end" }, [
@@ -1354,7 +1359,7 @@ function threadRow(scope, row) {
           size: "small",
           variant: "outline",
           onPress: function () {
-            actions.reply(thread.id);
+            actions.reply(thread.id, scope.surfaceKey);
           },
         }),
       ])
@@ -1418,7 +1423,7 @@ function composer(scope) {
       ]),
       ui.field({
         key: "field",
-        editor: draft.editor,
+        editor: (scope.editorSet && scope.editorSet.composer) || draft.editor,
         multiline: true,
         placeholder: "Leave a comment for the agent…",
         w: "full",
